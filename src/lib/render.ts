@@ -467,7 +467,10 @@ export function composePage(
   // (loupe magnification needs it; reuse avoids multi-hundred-MB spikes)
   const off = getOffscreen(W, H)
   const octx = off.getContext('2d')!
-  octx.scale(scale, scale)
+  // setTransform (NOT scale) — the buffer is reused across pages, and scale()
+  // accumulates: the second same-size page would render at scale² and produce
+  // blank/garbled output when navigating between pages.
+  octx.setTransform(scale, 0, 0, scale, 0, 0)
   octx.fillStyle = '#ffffff'
   octx.fillRect(0, 0, page.w, page.h)
   const bg = page.bg ? images.get(page.bg) : null
@@ -481,6 +484,7 @@ export function composePage(
     else if (el.kind !== 'loupe') drawObj(octx, el, images)
   }
 
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, W, H)
   ctx.drawImage(off, 0, 0)
 
