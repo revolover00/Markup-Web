@@ -5,7 +5,6 @@ import { A4 } from './types'
 import { TopBar, PagesRail } from './components/TopBar'
 import { PageView } from './components/PageView'
 import { Palette } from './components/Palette'
-import { FontBar } from './components/TextEditor'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
 import { saveDoc, loadDoc, savePrefs, clearDoc } from './lib/storage'
 import { loadImage } from './lib/assets'
@@ -21,7 +20,10 @@ export default function App() {
 
 function AppInner() {
   const { state, dispatch } = useStore()
-  const [pagesOpen, setPagesOpen] = useState(true)
+  const [pagesOpen, setPagesOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 900)
+  const [nearIds, setNearIds] = useState<Set<string>>(new Set(state.doc.pages.slice(0, 2).map(p => p.id)))
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number; label: string } | null>(null)
+  const cancelImportRef = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   // ── restore saved document ──
@@ -52,24 +54,43 @@ function AppInner() {
     }
   }, [state.doc.pages, state.currentPageId, dispatch])
 
-  // ── scroll spy → current page ──
+  // ── scroll spy → current page + virtualization (only render nearby pages) ──
   useEffect(() => {
     const wraps = Array.from(document.querySelectorAll('.page-wrap')) as HTMLElement[]
     if (!wraps.length) return
+    const near = new Set<string>()
     const io = new IntersectionObserver(
       entries => {
         let best: { el: HTMLElement; ratio: number } | null = null
         for (const en of entries) {
+          const id = (en.target as HTMLElement).dataset.page
+          if (!id) continue
+          if (en.isIntersecting) near.add(id)
           if (!best || en.intersectionRatio > best.ratio) {
             best = { el: en.target as HTMLElement, ratio: en.intersectionRatio }
           }
         }
+        setNearIds(prev => {
+          let changed = false
+          const next = new Set(prev)
+          for (const id of near) if (!next.has(id)) { next.add(id); changed = true }
+          for (const en of entries) {
+            const id = (en.target as HTMLElement).dataset.page
+            if (id && !en.isIntersecting && next.has(id)) {
+              // only unmount when fully outside the enlarged margin
+              const r = (en.target as HTMLElement).getBoundingClientRect()
+              const vh = window.innerHeight
+              if (r.bottom < -vh * 1.4 || r.top > vh * 2.4) { next.delete(id); changed = true }
+            }
+          }
+          return changed ? next : prev
+        })
         if (best && best.ratio > 0.35) {
           const id = best.el.dataset.page
           if (id && id !== state.currentPageId) dispatch({ type: 'SET_CURRENT_PAGE', id })
         }
       },
-      { threshold: [0.2, 0.4, 0.6, 0.8] },
+      { root: document.querySelector('.viewport'), rootMargin: '120% 0px 120% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
     )
     wraps.forEach(w => io.observe(w))
     return () => io.disconnect()
@@ -91,46 +112,93 @@ function AppInner() {
   }
 
   async function importImage(file: File) {
-    const dataUrl = await readAsDataUrl(file)
-    const img = await loadImage(dataUrl)
-    const w = A4.w
-    const h = Math.round(w * (img ? img.naturalHeight / img.naturalWidth : A4.h / A4.w))
-    const page = newPage(w, Math.min(Math.max(h, 400), A4.h * 3))
-    page.bg = dataUrl
-    dispatch({ type: 'IMPORT_PAGES', pages: [page] })
-    setTimeout(() => document.querySelector(`[data-page="${page.id}"]`)?.scrollIntoView({ behavior: 'smooth' }), 80)
+    setImportProgress({ done: 0, total: 1, label: file.name })
+    try {
+      const dataUrl = await readAsDataUrl(file)
+      const img = await loadImage(dataUrl)
+      let finalUrl = dataUrl
+      // downscale very large photos — browsers cap canvas at ~16k and huge
+      // bitmaps are what crash tabs; 2800px is beyond print quality here
+      if (img) {
+        const maxDim = Math.max(img.naturalWidth, img.naturalHeight)
+        if (maxDim > 2800) {
+          const s = 2800 / maxDim
+          const c = document.createElement('canvas')
+          c.width = Math.round(img.naturalWidth * s)
+          c.height = Math.round(img.naturalHeight * s)
+          c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+          finalUrl = file.type === 'image/png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9)
+        }
+      }
+      const probe = await loadImage(finalUrl)
+      const w = A4.w
+      const h = Math.round(w * (probe ? probe.naturalHeight / probe.naturalWidth : A4.h / A4.w))
+      const page = newPage(w, Math.min(Math.max(h, 400), A4.h * 3))
+      page.bg = finalUrl
+      dispatch({ type: 'IMPORT_PAGES', pages: [page] })
+      setTimeout(() => document.querySelector(`[data-page="${page.id}"]`)?.scrollIntoView({ behavior: 'smooth' }), 80)
+    } finally {
+      setImportProgress(null)
+    }
   }
 
   async function importPdf(file: File) {
-    const pdfjsLib = await import('pdfjs-dist')
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
-    pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
-    const buf = await file.arrayBuffer()
-    const pdf = await pdfjsLib.getDocument({ data: buf }).promise
-    const pages: Page[] = []
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const pg = await pdf.getPage(i)
-      const base = pg.getViewport({ scale: 1 })
-      const scale = A4.w / base.width
-      const vp = pg.getViewport({ scale: scale * 1.6 })
-      const c = document.createElement('canvas')
-      c.width = Math.round(vp.width)
-      c.height = Math.round(vp.height)
-      const ctx = c.getContext('2d')!
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, c.width, c.height)
-      await pg.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise
-      const page = newPage(Math.round(base.width * scale), Math.round(base.height * scale))
-      page.bg = c.toDataURL('image/jpeg', 0.88)
-      pages.push(page)
-      if (i % 5 === 0) await new Promise(r => setTimeout(r, 30)) // yield
+    // Streaming import: page-by-page with progress + cancel + memory caps so
+    // even 100+ MB PDFs never freeze or crash the tab.
+    cancelImportRef.current = false
+    setImportProgress({ done: 0, total: 0, label: file.name })
+    try {
+      const pdfjsLib = await import('pdfjs-dist')
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+      pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
+      const buf = await file.arrayBuffer()
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise
+      const total = pdf.numPages
+      setImportProgress({ done: 0, total, label: file.name })
+      const MAX_PIXELS = 5_500_000 // per page render cap (~2600×2100)
+      let batch: Page[] = []
+      let firstId = ''
+      for (let i = 1; i <= total; i++) {
+        if (cancelImportRef.current) break
+        const pg = await pdf.getPage(i)
+        const base = pg.getViewport({ scale: 1 })
+        const fit = A4.w / base.width
+        let vp = pg.getViewport({ scale: fit * 1.5 })
+        const px = vp.width * vp.height
+        if (px > MAX_PIXELS) vp = pg.getViewport({ scale: (fit * 1.5) * Math.sqrt(MAX_PIXELS / px) })
+        const c = document.createElement('canvas')
+        c.width = Math.round(vp.width)
+        c.height = Math.round(vp.height)
+        const ctx = c.getContext('2d')!
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, c.width, c.height)
+        await pg.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise
+        const page = newPage(Math.round(base.width * fit), Math.round(base.height * fit))
+        // adaptive JPEG quality keeps huge scans light
+        const q = c.width * c.height > 4_000_000 ? 0.8 : 0.86
+        page.bg = c.toDataURL('image/jpeg', q)
+        c.width = c.height = 0 // free the canvas immediately
+        if (!firstId) firstId = page.id
+        batch.push(page)
+        if (batch.length === 6) {
+          dispatch({ type: 'IMPORT_PAGES', pages: batch })
+          batch = []
+        }
+        setImportProgress({ done: i, total, label: file.name })
+        await new Promise(r => setTimeout(r, i % 3 === 0 ? 24 : 0)) // yield to UI
+      }
+      if (batch.length) dispatch({ type: 'IMPORT_PAGES', pages: batch })
+      const target = firstId
+      if (target && !cancelImportRef.current) {
+        setTimeout(() => document.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ behavior: 'smooth' }), 150)
+      }
+    } catch (err) {
+      console.error('PDF import failed', err)
+    } finally {
+      setImportProgress(null)
+      cancelImportRef.current = false
     }
-    dispatch({ type: 'IMPORT_PAGES', pages })
-    setTimeout(() => {
-      const first = pages[0]
-      if (first) document.querySelector(`[data-page="${first.id}"]`)?.scrollIntoView({ behavior: 'smooth' })
-    }, 120)
   }
 
   // ── import/export events ──
@@ -150,7 +218,10 @@ function AppInner() {
         const page = state.doc.pages.find(p => p.id === state.currentPageId) ?? state.doc.pages[0]
         downloadDataUrl(exportPageDataURL(page, state.doc.elems, images, 2), `${state.doc.name || 'markup'}-${page.id}.png`)
       } else if (kind === 'pdf') {
-        downloadBlob(await buildPdf(state.doc, images), `${state.doc.name || 'markup'}.pdf`)
+        setImportProgress({ done: 0, total: state.doc.pages.length, label: 'Building PDF' })
+        const blob = await buildPdf(state.doc, images, (done, total) => setImportProgress({ done, total, label: 'Building PDF' }))
+        downloadBlob(blob, `${state.doc.name || 'markup'}.pdf`)
+        setImportProgress(null)
       } else if (kind === 'markup') {
         const blob = new Blob([JSON.stringify({ app: 'markup-web', version: 1, doc: state.doc })], { type: 'application/json' })
         downloadBlob(blob, `${state.doc.name || 'markup'}.markup.json`)
@@ -281,14 +352,28 @@ function AppInner() {
       <div className="viewport">
         <div className="pages-flow">
           {pages.map(p => (
-            <PageView key={p.id} page={p} active={p.id === state.currentPageId} />
+            <PageView key={p.id} page={p} active={p.id === state.currentPageId} near={nearIds.has(p.id)} />
           ))}
         </div>
       </div>
-      <FontBar />
       <Palette />
       {state.modal === 'stickers' && <StickerSheet />}
       {state.modal === 'signatures' && <SignatureSheet />}
+      {importProgress && (
+        <div className="import-hud">
+          <span className="import-label">{importProgress.label}</span>
+          <div className="import-track">
+            <div
+              className="import-fill"
+              style={{ width: importProgress.total ? `${(importProgress.done / importProgress.total) * 100}%` : '8%' }}
+            />
+          </div>
+          <span className="import-count">
+            {importProgress.total ? `${importProgress.done} / ${importProgress.total}` : '…'}
+          </span>
+          <button className="import-cancel" onClick={() => { cancelImportRef.current = true }}>Cancel</button>
+        </div>
+      )}
       <input
         ref={fileRef} type="file" accept=".json,application/json" hidden
         onChange={e => {

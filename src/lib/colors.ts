@@ -1,7 +1,8 @@
 // Markup color system — favorites, the Grid sheet layout (mirrors the iPadOS
 // color picker), and HSV/RGB conversions for Spectrum & Sliders tabs.
 
-export const FAVORITES = ['#000000', '#007AFF', '#34C759', '#FFCC00', '#FF3B30']
+// Palette favourites sampled from the system Markup palette (iPadOS 26)
+export const FAVORITES = ['#000000', '#167EFA', '#50D667', '#FED030', '#FF4438']
 
 export const GRAY_ROW = [
   '#FFFFFF', '#E3E3E3', '#C7C7C7', '#ABABAB', '#8E8E8E',

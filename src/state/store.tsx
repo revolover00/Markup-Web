@@ -12,7 +12,7 @@ export type ActiveTool = DrawToolId | 'eraser' | 'lasso'
 export const INITIAL_TOOL_SETTINGS: Record<DrawToolId, ToolSettings> = {
   pen: { size: 5, opacity: 1 },
   monoline: { size: 3.5, opacity: 1 },
-  marker: { size: 16, opacity: 0.62 },
+  marker: { size: 16, opacity: 0.8 },
   pencil: { size: 4.5, opacity: 0.92 },
   reed: { size: 10, opacity: 1 },
   crayon: { size: 7, opacity: 0.9 },

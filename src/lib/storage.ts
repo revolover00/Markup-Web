@@ -6,16 +6,23 @@ const DOC_KEY = 'markup-web-doc-v1'
 const SIG_KEY = 'markup-web-signatures-v1'
 const PREFS_KEY = 'markup-web-prefs-v1'
 
+const LS_LIMIT = 4_600_000 // stay well under the ~5MB per-origin quota
+
 export function saveDoc(doc: Doc) {
   try {
-    localStorage.setItem(DOC_KEY, JSON.stringify(doc))
-  } catch {
-    // Quota exceeded (likely huge image pages) — drop backgrounds and retry once.
-    try {
+    const raw = JSON.stringify(doc)
+    if (raw.length > LS_LIMIT) {
+      // Too big to persist (imported PDF/photo pages) — keep annotations and
+      // page structure, drop the heavy background bitmaps, session keeps them.
       const light: Doc = { ...doc, pages: doc.pages.map(p => ({ ...p, bg: undefined })) }
-      localStorage.setItem(DOC_KEY, JSON.stringify(light))
-    } catch { /* give up silently */ }
-  }
+      try {
+        localStorage.setItem(DOC_KEY, JSON.stringify(light))
+        return
+      } catch { /* structure itself is too large — skip autosave */ }
+      return
+    }
+    localStorage.setItem(DOC_KEY, raw)
+  } catch { /* give up silently */ }
 }
 
 export function loadDoc(): Doc | null {

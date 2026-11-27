@@ -431,6 +431,18 @@ function shapePath(kind: string, x: number, y: number, w: number, h: number): Pa
 
 // ── Page composition ─────────────────────────────────────────────────────────
 
+// Hard pixel budget per page bitmap: keeps even zoomed 3× A4 renders under
+// ~50 MB GPU memory so huge documents never crash the tab (mobile included).
+const MAX_COMPOSE_PIXELS = 12_000_000
+
+function capScale(page: { w: number; h: number }, scale: number): number {
+  const raw = page.w * scale * (page.h * scale)
+  if (raw > MAX_COMPOSE_PIXELS) {
+    return scale * Math.sqrt(MAX_COMPOSE_PIXELS / raw)
+  }
+  return scale
+}
+
 export interface ComposeOpts {
   scale: number
   images: Map<string, HTMLImageElement>
@@ -443,17 +455,17 @@ export function composePage(
   elems: Elem[],
   opts: ComposeOpts,
 ) {
-  const { scale, images, hideIds } = opts
+  const { images, hideIds } = opts
+  const scale = capScale(page, opts.scale)
   const W = Math.round(page.w * scale)
   const H = Math.round(page.h * scale)
   if (canvas.width !== W) canvas.width = W
   if (canvas.height !== H) canvas.height = H
   const ctx = canvas.getContext('2d')!
 
-  // render base content to an offscreen buffer (needed for loupe magnification)
-  const off = document.createElement('canvas')
-  off.width = W
-  off.height = H
+  // render base content to a single reused offscreen buffer
+  // (loupe magnification needs it; reuse avoids multi-hundred-MB spikes)
+  const off = getOffscreen(W, H)
   const octx = off.getContext('2d')!
   octx.scale(scale, scale)
   octx.fillStyle = '#ffffff'
@@ -511,6 +523,14 @@ export function composePage(
   }
 }
 
+let offscreenBuf: HTMLCanvasElement | null = null
+function getOffscreen(w: number, h: number): HTMLCanvasElement {
+  if (!offscreenBuf) offscreenBuf = document.createElement('canvas')
+  if (offscreenBuf.width !== w) offscreenBuf.width = w
+  if (offscreenBuf.height !== h) offscreenBuf.height = h
+  return offscreenBuf
+}
+
 function fitContain(iw: number, ih: number, w: number, h: number) {
   const s = Math.min(w / iw, h / ih)
   const dw = iw * s, dh = ih * s
@@ -522,7 +542,9 @@ function fitContain(iw: number, ih: number, w: number, h: number) {
 export function exportPageDataURL(page: Page, elems: Elem[], images: Map<string, HTMLImageElement>, scale = 2): string {
   const c = document.createElement('canvas')
   composePage(c, page, elems, { scale, images })
-  return c.toDataURL('image/png')
+  const url = c.toDataURL('image/png')
+  c.width = c.height = 0 // release immediately
+  return url
 }
 
 export function downloadDataUrl(dataUrl: string, filename: string) {
@@ -532,14 +554,22 @@ export function downloadDataUrl(dataUrl: string, filename: string) {
   a.click()
 }
 
-export async function buildPdf(doc: Doc, images: Map<string, HTMLImageElement>): Promise<Blob> {
+export async function buildPdf(
+  doc: Doc,
+  images: Map<string, HTMLImageElement>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<Blob> {
   const { PDFDocument } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
+  let i = 0
   for (const page of doc.pages) {
     const dataUrl = exportPageDataURL(page, doc.elems, images, 2)
     const png = await pdf.embedPng(dataUrl)
     const p = pdf.addPage([page.w / 2, page.h / 2])
     p.drawImage(png, { x: 0, y: 0, width: page.w / 2, height: page.h / 2 })
+    i++
+    onProgress?.(i, doc.pages.length)
+    await new Promise(r => setTimeout(r, 0)) // keep the UI responsive
   }
   const bytes = await pdf.save()
   return new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })

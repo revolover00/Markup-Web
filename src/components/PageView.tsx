@@ -14,10 +14,17 @@ import type { ColorTarget } from './ColorPopover'
 import { TextEditor } from './TextEditor'
 
 const DPR = () => Math.min(2.5, window.devicePixelRatio || 1)
+const MAX_OVERLAY_PIXELS = 12_000_000
+function capScaleClient(page: { w: number; h: number }, scale: number): number {
+  const raw = page.w * scale * (page.h * scale)
+  if (raw > MAX_OVERLAY_PIXELS) return scale * Math.sqrt(MAX_OVERLAY_PIXELS / raw)
+  return scale
+}
 
 interface Props {
   page: Page
   active: boolean
+  near: boolean
 }
 
 type TransformMode =
@@ -28,7 +35,7 @@ type TransformMode =
 
 interface RulerState { cx: number; cy: number; angle: number; len: number }
 
-export function PageView({ page, active }: Props) {
+export function PageView({ page, active, near }: Props) {
   const { state, dispatch } = useStore()
   const composeRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
@@ -63,6 +70,17 @@ export function PageView({ page, active }: Props) {
     | { type: 'rotate'; cx: number; cy: number; a0: number; angle0: number }
     | null
   >(null)
+  // multi-touch: one finger draws, two fingers pan/zoom the canvas (iPad feel)
+  const touchPts = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const gesturingRef = useRef(false)
+  const [recomposeTick, setRecomposeTick] = useState(0)
+  const gesture = useRef<{
+    dist: number
+    zoom: number
+    scroll: { top: number; left: number }
+    cx: number
+    cy: number
+  } | null>(null)
 
   const elems = useMemo(
     () => state.doc.elems.filter(e => e.page === page.id),
@@ -81,11 +99,24 @@ export function PageView({ page, active }: Props) {
 
   const zoom = state.zoom
   const dpr = DPR()
+  // live overlay bitmap scale (capped — huge zooms must not OOM the tab)
+  const overlayScaleRef = useRef(zoom * dpr)
 
   // ── compose page bitmap + size canvases ──
   useEffect(() => {
     const canvas = composeRef.current
     if (!canvas) return
+    if (gesturingRef.current) {
+      // mid-pinch: stretch the existing bitmap (cheap), real recompose on end
+      canvas.style.width = `${page.w * zoom}px`
+      canvas.style.height = `${page.h * zoom}px`
+      const overlay = overlayRef.current
+      if (overlay) {
+        overlay.style.width = `${page.w * zoom}px`
+        overlay.style.height = `${page.h * zoom}px`
+      }
+      return
+    }
     composePage(canvas, page, elems, {
       scale: zoom * dpr,
       images,
@@ -95,8 +126,10 @@ export function PageView({ page, active }: Props) {
     canvas.style.height = `${page.h * zoom}px`
     const overlay = overlayRef.current
     if (overlay) {
-      const w = Math.round(page.w * zoom * dpr)
-      const h = Math.round(page.h * zoom * dpr)
+      const oScale = capScaleClient(page, zoom * dpr)
+      overlayScaleRef.current = oScale
+      const w = Math.round(page.w * oScale)
+      const h = Math.round(page.h * oScale)
       if (overlay.width !== w) overlay.width = w
       if (overlay.height !== h) overlay.height = h
       overlay.style.width = `${page.w * zoom}px`
@@ -104,7 +137,7 @@ export function PageView({ page, active }: Props) {
     }
     markDirty()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, elems, images, zoom, dpr, hideVersion])
+  }, [page, elems, images, zoom, dpr, hideVersion, recomposeTick])
 
   // redraw overlay when selection / menus change
   useEffect(() => {
@@ -135,7 +168,8 @@ export function PageView({ page, active }: Props) {
     if (!canvas) return
     dirtyRef.current = false
     const ctx = canvas.getContext('2d')!
-    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0)
+    const os = overlayScaleRef.current
+    ctx.setTransform(os, 0, 0, os, 0, 0)
     ctx.clearRect(0, 0, page.w, page.h)
 
     if (draftObjRef.current) {
@@ -358,6 +392,30 @@ export function PageView({ page, active }: Props) {
     if (target.closest('.obj-editor, .ruler, .sel-bar, .menu')) return
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     const pt = toPage(e)
+
+    // track every active pointer; a second finger switches to pan/zoom
+    touchPts.current.set(e.pointerId, { x: pt.x, y: pt.y })
+    if (touchPts.current.size === 2) {
+      strokeRef.current = null
+      lassoRef.current = null
+      transformRef.current = null
+      draftObjRef.current = null
+      hideIdsRef.current.clear()
+      setHideVersion(v => v + 1)
+      markDirty()
+      gesturingRef.current = true
+      const vp = document.querySelector('.viewport') as HTMLElement | null
+      const pts = [...touchPts.current.values()]
+      gesture.current = {
+        dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) * zoom || 1,
+        zoom,
+        scroll: { top: vp?.scrollTop ?? 0, left: vp?.scrollLeft ?? 0 },
+        cx: e.clientX, cy: e.clientY,
+      }
+      return
+    }
+    if (touchPts.current.size > 2) return
+
     startAtRef.current = Date.now()
     startPointRef.current = pt
     lastMoveAtRef.current = Date.now()
@@ -450,7 +508,8 @@ export function PageView({ page, active }: Props) {
     if (!canvas || !s) return
     const ctx = canvas.getContext('2d')!
     ctx.save()
-    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0)
+    const os = overlayScaleRef.current
+    ctx.setTransform(os, 0, 0, os, 0, 0)
     drawLiveStroke(ctx, s)
     ctx.restore()
   }
@@ -467,6 +526,28 @@ export function PageView({ page, active }: Props) {
   const onPointerMove = (e: React.PointerEvent) => {
     if (!active) return
     const pt = toPage(e)
+
+    // touch gesture handling: only when 2+ fingers are down
+    if (touchPts.current.has(e.pointerId)) {
+      touchPts.current.set(e.pointerId, { x: pt.x, y: pt.y })
+      const g = gesture.current
+      if (g && touchPts.current.size >= 2) {
+        const pts = [...touchPts.current.values()]
+        if (pts.length < 2) return
+        const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) * zoom
+        const vp = document.querySelector('.viewport') as HTMLElement | null
+        const ratio = d / g.dist
+        const nextZoom = Math.max(0.25, Math.min(4, g.zoom * ratio))
+        if (vp) {
+          vp.scrollTop = g.scroll.top * (nextZoom / g.zoom) - (g.cy - e.clientY)
+          vp.scrollLeft = g.scroll.left - (g.cx - e.clientX)
+        }
+        if (Math.abs(nextZoom - zoom) > 0.008) dispatch({ type: 'SET_ZOOM', zoom: nextZoom })
+        return
+      }
+      // single finger (or gesture just ended): fall through to normal drawing
+    }
+
     const tr = transformRef.current
     if (tr) {
       applyTransform(tr, pt)
@@ -529,6 +610,14 @@ export function PageView({ page, active }: Props) {
   const onPointerUp = (e: React.PointerEvent) => {
     if (!active) return
     const pt = toPage(e)
+    touchPts.current.delete(e.pointerId)
+    if (touchPts.current.size < 2 && gesture.current) {
+      gesture.current = null
+      gesturingRef.current = false
+      setRecomposeTick(t => t + 1) // sharp recompose at the final zoom
+      return
+    }
+    if (touchPts.current.size >= 1 && gesture.current) return // still finishing a gesture
     const upTime = Date.now()
 
     const tr = transformRef.current
@@ -754,6 +843,17 @@ export function PageView({ page, active }: Props) {
     top: ruler.cy * zoom,
     width: ruler.len * zoom,
     transform: `translate(-50%, -50%) rotate(${ruler.angle}rad)`,
+  }
+
+  if (!near) {
+    // virtualized placeholder: keeps layout size without any canvas work
+    return (
+      <div
+        className="page-wrap page-ph"
+        data-page={page.id}
+        style={{ width: page.w * zoom, height: page.h * zoom }}
+      />
+    )
   }
 
   return (

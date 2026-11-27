@@ -154,150 +154,154 @@ export const ShapeIcon = ({ size, className }: IconProps) => (
 
 // ── Tool illustrations ───────────────────────────────────────────────────────
 
+// ── Tool illustrations ───────────────────────────────────────────────────────
+// Match the iPadOS 26 palette: real instruments standing nib-UP inside the
+// capsule, white bodies with metal details, bottoms flush with the tray edge.
+
 function Defs() {
   return (
     <defs>
-      <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#9a9aa0" />
-        <stop offset="0.5" stopColor="#e8e8ee" />
-        <stop offset="1" stopColor="#8d8d94" />
+      <linearGradient id="m26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#9fa0a6" />
+        <stop offset="0.45" stopColor="#e9eaee" />
+        <stop offset="1" stopColor="#96979d" />
       </linearGradient>
-      <linearGradient id="darkbarrel" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#3a3a40" />
-        <stop offset="0.5" stopColor="#6d6d76" />
-        <stop offset="1" stopColor="#2e2e34" />
+      <linearGradient id="body26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#e7e8ec" />
+        <stop offset="0.35" stopColor="#ffffff" />
+        <stop offset="1" stopColor="#dbdde2" />
       </linearGradient>
-      <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#d9a961" />
-        <stop offset="1" stopColor="#c48f4b" />
-      </linearGradient>
-      <linearGradient id="yellowpencil" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#e7b428" />
-        <stop offset="0.5" stopColor="#f6d268" />
-        <stop offset="1" stopColor="#d9a61e" />
-      </linearGradient>
-      <linearGradient id="reedbody" x1="0" y1="0" x2="1" y2="0">
+      <linearGradient id="reed26" x1="0" y1="0" x2="1" y2="0">
         <stop offset="0" stopColor="#8a5a33" />
         <stop offset="0.5" stopColor="#c09055" />
         <stop offset="1" stopColor="#7a4e2b" />
       </linearGradient>
+      <pattern id="pencilstripes" width="5" height="5" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+        <rect width="5" height="5" fill="#f2f3f5" />
+        <rect width="2.2" height="5" fill="#aeb2ba" />
+      </pattern>
     </defs>
   )
 }
 
-/** Little instrument drawing for each palette tool — tip pointing down. */
-export function ToolArt({ tool, size = 30 }: { tool: ToolId; size?: number }) {
-  const common = { width: size, height: size * 1.4, viewBox: '0 0 40 56', fill: 'none' } as const
+/** Standing instrument for each palette tool — nib at the TOP, base at bottom. */
+export function ToolArt({ tool, size = 34 }: { tool: ToolId; size?: number }) {
+  const common = { width: size, height: size * 1.7, viewBox: '0 0 40 68', fill: 'none' } as const
   const d = <Defs />
   switch (tool) {
+    // Apple-Pencil-style pen: metal cone tip, white barrel
     case 'pen':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 47 16.6 40h6.8L20 47z" fill="#23232a" />
-          <rect x="16.6" y="33" width="6.8" height="8" rx="1" fill="url(#metal)" />
-          <rect x="14.6" y="4" width="10.8" height="30" rx="4" fill="url(#darkbarrel)" />
-          <rect x="14.6" y="4" width="10.8" height="7" rx="3.4" fill="#1f1f26" />
+          <path d="M20 2.5 16.2 19h7.6L20 2.5z" fill="url(#m26)" />
+          <path d="M20 2.5v16.5" stroke="#8f9096" strokeWidth="0.8" />
+          <rect x="15.2" y="19" width="9.6" height="45" rx="4.4" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+          <rect x="15.2" y="21.5" width="9.6" height="2.4" fill="#2e2f34" opacity="0.85" />
         </svg>
       )
+    // Mono line: technical pen, fine needle tip + black bands
     case 'monoline':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 49.5 19 44h2l-1 5.5z" fill="#55555c" />
-          <rect x="18.7" y="38" width="2.6" height="7" rx="1" fill="url(#metal)" />
-          <rect x="15.5" y="6" width="9" height="33" rx="4" fill="#f1f1f4" stroke="#c9c9d0" />
-          <rect x="15.5" y="6" width="9" height="6" rx="3" fill="#3f3f46" />
+          <path d="M20 2 18.4 12h3.2L20 2z" fill="url(#m26)" />
+          <rect x="19.1" y="2" width="1.8" height="10" fill="#5b5c63" />
+          <path d="M17.6 12h4.8l1 5h-6.8l1-5z" fill="url(#m26)" />
+          <rect x="16" y="17" width="8" height="47" rx="3.8" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+          <rect x="16" y="18.6" width="8" height="2.2" fill="#26262b" />
+          <rect x="16" y="24" width="8" height="2.2" fill="#26262b" />
         </svg>
       )
+    // Marker / highlighter: yellow chisel + yellow band on white barrel
     case 'marker':
       return (
         <svg {...common}>
           {d}
-          <path d="M16 46h8l-1.6-6.5h-4.8L16 46z" fill="#f2c94c" />
-          <rect x="13.5" y="14" width="13" height="26" rx="4" fill="#fafafa" stroke="#d2d2d8" />
-          <rect x="13.5" y="27" width="13" height="4" fill="#e8b93c" opacity="0.85" />
-          <rect x="13.5" y="14" width="13" height="6" rx="3" fill="#5a5a62" />
+          <path d="M16.6 2.5h6.8L21.6 12h-3.2l-1.8-9.5z" fill="#FED030" />
+          <rect x="15.6" y="12" width="8.8" height="5.4" rx="1.4" fill="#FED030" />
+          <rect x="15.4" y="17.4" width="9.2" height="46.6" rx="4.2" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+          <rect x="15.4" y="19.4" width="9.2" height="5" fill="#FED030" opacity="0.9" />
         </svg>
       )
+    // Reed pen (iPadOS 26): carved wooden pen
+    case 'reed':
+      return (
+        <svg {...common}>
+          {d}
+          <path d="M20 2.5 16.8 14h6.4L20 2.5z" fill="#5d3a1e" />
+          <path d="M17.4 8.5c1.7-1 3.5-1 5.2 0" stroke="#3f2712" strokeWidth="1" />
+          <rect x="15.6" y="14" width="8.8" height="50" rx="3.6" fill="url(#reed26)" stroke="#6d4426" strokeWidth="0.8" />
+          <path d="M15.6 20h8.8M15.6 26h8.8M15.6 32h8.8" stroke="#6d4426" strokeWidth="1" opacity="0.55" />
+        </svg>
+      )
+    // Eraser: white barrel + salmon cap
+    case 'eraser':
+      return (
+        <svg {...common}>
+          {d}
+          <rect x="14.6" y="2.5" width="10.8" height="13" rx="3.4" fill="#F08A78" stroke="#d87463" strokeWidth="0.7" />
+          <rect x="14.2" y="15.5" width="11.6" height="48.5" rx="4.4" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+          <rect x="14.2" y="17.8" width="11.6" height="2" fill="#cfd1d8" />
+        </svg>
+      )
+    // Lasso: coiled rope loop with hanging tail
+    case 'lasso':
+      return (
+        <svg {...common}>
+          {d}
+          <ellipse cx="20" cy="17" rx="10.5" ry="12.5" stroke="#A8794E" strokeWidth="3.6" />
+          <ellipse cx="20" cy="17" rx="10.5" ry="12.5" stroke="#8a5a33" strokeWidth="1" strokeDasharray="3 5" />
+          <path d="M26.5 27.5c3 4.5 4 9.5 3 14.5" stroke="#A8794E" strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M29.5 42c-.4 3-1.6 5.6-3.6 8" stroke="#8a5a33" strokeWidth="3.4" strokeLinecap="round" />
+        </svg>
+      )
+    // Ruler: vertical aluminium ruler
+    case 'ruler':
+      return (
+        <svg {...common}>
+          {d}
+          <rect x="13" y="2" width="14" height="63" rx="2.4" fill="url(#body26)" stroke="#b7b9c1" strokeWidth="0.8" />
+          <rect x="13.6" y="3" width="2.4" height="61" fill="url(#m26)" opacity="0.5" />
+          <path d="M13 10h5M13 18h3.6M13 26h5M13 34h3.6M13 42h5M13 50h3.6M13 58h5" stroke="#7d7e86" strokeWidth="1.1" />
+        </svg>
+      )
+    // Pencil: striped cone + white barrel (iPadOS 26 style)
+    case 'pencil':
+      return (
+        <svg {...common}>
+          {d}
+          <path d="M20 2.5 15.4 20h9.2L20 2.5z" fill="url(#pencilstripes)" stroke="#9ba0a8" strokeWidth="0.7" />
+          <path d="M20 2.5 18 10.5l2-2.4 2 2.4L20 2.5z" fill="#7f848d" />
+          <rect x="15.4" y="20" width="9.2" height="44" rx="4.2" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+        </svg>
+      )
+    // legacy tools (kept for saved documents)
     case 'crayon':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 48c-2.6-2.4-3.4-4.6-3.4-7V20h6.8v21c0 2.4-.8 4.6-3.4 7z" fill="#e2574c" />
-          <rect x="16.6" y="10" width="6.8" height="11" rx="1" fill="#f0978f" />
-          <path d="M16.6 12.5c1.8-1.2 5-1.2 6.8 0" stroke="#c94b41" strokeWidth="1.4" />
-          <path d="M20 48c-2.6-2.4-3.4-4.6-3.4-7h6.8c0 2.4-.8 4.6-3.4 7z" fill="#c94b41" />
+          <path d="M20 2.5 16.8 12h6.4L20 2.5z" fill="#e2574c" />
+          <rect x="16" y="12" width="8" height="52" rx="3.8" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+          <rect x="16" y="14" width="8" height="6" fill="#e2574c" opacity="0.75" />
         </svg>
       )
     case 'watercolor':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 49c-3-3-4.4-6-4.4-9.5 0-2.6 1.6-4 4.4-4s4.4 1.4 4.4 4c0 3.5-1.4 6.5-4.4 9.5z" fill="#3c4250" />
-          <rect x="15.8" y="27" width="8.4" height="9" rx="1" fill="url(#metal)" />
-          <rect x="17" y="4" width="6" height="24" rx="2.6" fill="#404856" />
-          <rect x="17" y="4" width="6" height="24" rx="2.6" fill="url(#darkbarrel)" opacity="0.35" />
+          <path d="M20 2.5 17 12h6L20 2.5z" fill="#3c4250" />
+          <rect x="15.6" y="12" width="8.8" height="52" rx="3.8" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+          <rect x="15.6" y="14" width="8.8" height="7" fill="#4a5468" opacity="0.7" />
         </svg>
       )
     case 'calligraphy':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 49.5c-1.6-2.6-2-4.2-1.6-6.3l3.2-.1c.5 2.2 0 3.8-1.6 6.4z" fill="url(#metal)" />
-          <path d="M18.4 43.2 17.2 36h5.6l-1.2 7.2c-1 .5-2.2.5-3.2 0z" fill="#8f8f98" />
-          <rect x="15.8" y="6" width="8.4" height="30" rx="4" fill="#31313a" />
-          <rect x="15.8" y="24" width="8.4" height="2.6" fill="#c9a44a" opacity="0.9" />
-        </svg>
-      )
-    case 'reed':
-      return (
-        <svg {...common}>
-          {d}
-          <path d="M17.2 47.5c-1.4-2.2-1.4-4 0-5.8l5.6-.1c1.5 1.9 1.5 3.8.1 5.9l-5.7 0z" fill="#caa06a" />
-          <rect x="16.4" y="4" width="7.2" height="38.5" rx="3.2" fill="url(#reedbody)" />
-          <path d="M16.4 12h7.2M16.4 19h7.2M16.4 26h7.2" stroke="#6d4426" strokeWidth="1.2" opacity="0.6" />
-        </svg>
-      )
-    case 'pencil':
-      return (
-        <svg {...common}>
-          {d}
-          <path d="M20 49.5c-1.8-2.8-2.6-4.6-2.6-6.5h5.2c0 1.9-.8 3.7-2.6 6.5z" fill="#2c2c31" />
-          <path d="M17.4 43c0-2 .6-3.6 2.6-6 2 2.4 2.6 4 2.6 6h-5.2z" fill="url(#wood)" />
-          <rect x="16.6" y="5" width="6.8" height="32" fill="url(#yellowpencil)" />
-          <path d="M16.6 5h6.8v3h-6.8z" fill="#9ec3d8" />
-          <path d="M16.6 8.5h6.8M16.6 20h6.8M16.6 31h6.8" stroke="#c89a25" strokeWidth="0.9" opacity="0.7" />
-        </svg>
-      )
-    case 'eraser':
-      return (
-        <svg {...common}>
-          {d}
-          <g transform="rotate(-18 20 28)">
-            <rect x="11" y="18" width="18" height="20" rx="3" fill="#f4f4f7" stroke="#d5d5db" />
-            <rect x="11" y="18" width="18" height="7" rx="3" fill="#e2665c" />
-            <rect x="11" y="25" width="18" height="3" fill="#cfd3da" />
-          </g>
-        </svg>
-      )
-    case 'lasso':
-      return (
-        <svg {...common}>
-          {d}
-          <path d="M20 6c-7.2 0-12 4.6-12 11.2C8 24.4 13.4 29 20 29s12-4.6 12-11.8C32 10.6 27.2 6 20 6z" stroke="#a3714b" strokeWidth="3.4" strokeLinecap="round" />
-          <path d="M27 27.5c2.6 2.4 4 5.4 3.6 9" stroke="#a3714b" strokeWidth="3" strokeLinecap="round" />
-          <path d="M30.6 36.5c-.2 1.8-.8 3.3-1.9 4.7" stroke="#8a5a33" strokeWidth="3" strokeLinecap="round" />
-        </svg>
-      )
-    case 'ruler':
-      return (
-        <svg {...common}>
-          {d}
-          <g transform="rotate(-40 20 28)">
-            <rect x="6" y="22" width="28" height="11" rx="2" fill="url(#metal)" stroke="#9a9aa2" />
-            <path d="M10 22v3.4M14 22v4.6M18 22v3.4M22 22v4.6M26 22v3.4M30 22v4.6" stroke="#75757d" strokeWidth="1.3" />
-          </g>
+          <path d="M14.8 2.5 20 12l5.2-9.5-10.4 0z" fill="url(#m26)" />
+          <rect x="16" y="12" width="8" height="52" rx="3.8" fill="#31313a" />
+          <rect x="16" y="26" width="8" height="2.4" fill="#c9a44a" opacity="0.9" />
         </svg>
       )
     default:
