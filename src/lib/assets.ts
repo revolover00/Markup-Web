@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+export function useUid(): string {
+  const ref = useRef(0)
+  return useCallback(() => {
+    ref.current += 1
+    return `${Date.now().toString(36)}-${ref.current.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  }, [])()
+}
+
+// image element cache for canvas rendering
+const imgCache = new Map<string, HTMLImageElement>()
+const imgPending = new Map<string, Promise<HTMLImageElement | null>>()
+
+export function loadImage(src: string): Promise<HTMLImageElement | null> {
+  const hit = imgCache.get(src)
+  if (hit) return Promise.resolve(hit)
+  const pending = imgPending.get(src)
+  if (pending) return pending
+  const p = new Promise<HTMLImageElement | null>(resolve => {
+    const img = new Image()
+    img.onload = () => { imgCache.set(src, img); imgPending.delete(src); resolve(img) }
+    img.onerror = () => { imgPending.delete(src); resolve(null) }
+    img.src = src
+  })
+  imgPending.set(src, p)
+  return p
+}
+
+export function getCachedImage(src: string): HTMLImageElement | null {
+  return imgCache.get(src) ?? null
+}
+
+export function useImages(srcs: string[]): Map<string, HTMLImageElement> {
+  const [map, setMap] = useState<Map<string, HTMLImageElement>>(new Map())
+  useEffect(() => {
+    let alive = true
+    Promise.all(srcs.map(async s => [s, await loadImage(s)] as const)).then(pairs => {
+      if (!alive) return
+      const m = new Map<string, HTMLImageElement>()
+      for (const [s, img] of pairs) if (img) m.set(s, img)
+      setMap(m)
+    })
+    return () => { alive = false }
+  }, [srcs.join('|')])
+  return map
+}
