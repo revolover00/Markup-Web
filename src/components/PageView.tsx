@@ -137,7 +137,7 @@ export function PageView({ page, active, near }: Props) {
     }
     markDirty()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, elems, images, zoom, dpr, hideVersion, recomposeTick])
+  }, [page, elems, images, zoom, dpr, hideVersion, recomposeTick, near])
 
   // redraw overlay when selection / menus change
   useEffect(() => {
