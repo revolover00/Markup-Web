@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { StoreProvider, useStore, newPage } from './state/store'
-import type { Page } from './types'
+import type { Doc, Page } from './types'
 import { A4 } from './types'
 import { TopBar, PagesRail } from './components/TopBar'
 import { PageView } from './components/PageView'
 import { Palette } from './components/Palette'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
-import { saveDoc, loadDoc, savePrefs, clearDoc } from './lib/storage'
+import { savePrefs } from './lib/storage'
+import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
 import { loadImage } from './lib/assets'
 import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
 
@@ -26,16 +27,21 @@ function AppInner() {
   const cancelImportRef = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  // ── restore saved document ──
+  // ── restore saved document (IndexedDB — full fidelity, any size) ──
   useEffect(() => {
-    const doc = loadDoc()
-    if (doc) dispatch({ type: 'LOAD_DOC', doc })
+    let alive = true
+    idbLoadDoc().then(saved => {
+      if (!alive || !saved) return
+      const doc = saved as Doc
+      if (doc?.pages?.length) dispatch({ type: 'LOAD_DOC', doc })
+    })
+    return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // ── autosave + prefs ──
+  // ── autosave (IndexedDB) + prefs ──
   useEffect(() => {
-    const t = setTimeout(() => saveDoc(state.doc), 700)
+    const t = setTimeout(() => { void idbSaveDoc(state.doc) }, 700)
     return () => clearTimeout(t)
   }, [state.doc])
 
@@ -255,7 +261,7 @@ function AppInner() {
               const parsed = JSON.parse(txt)
               const doc = parsed.doc ?? parsed
               if (doc?.pages?.length) {
-                clearDoc()
+                void idbClearDoc()
                 dispatch({ type: 'LOAD_DOC', doc })
               }
             } catch { /* invalid file */ }
