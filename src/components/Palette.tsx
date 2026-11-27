@@ -33,8 +33,11 @@ export function Palette() {
   const closeAll = () => setPopover('none')
 
   // ── drag to move between edges (like Markup on iPad) ──
+  // The drag starts anywhere on the capsule — even over a tool button. A
+  // press that never moves still fires the button's click; movement beyond
+  // the threshold is treated as a palette drag instead.
   const onPointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button, input, select, .pal-pop')) return
+    if ((e.target as HTMLElement).closest('.pal-pop')) return
     dragRef.current = { x: e.clientX, y: e.clientY, moved: false }
   }
   const onPointerMove = (e: React.PointerEvent) => {
@@ -42,6 +45,11 @@ export function Palette() {
     if (!d || rafRef.current) return
     const dx = e.clientX - d.x, dy = e.clientY - d.y
     if (!d.moved && Math.hypot(dx, dy) < 10) return
+    if (!d.moved) {
+      // drag intent confirmed — capture the pointer so moves keep arriving
+      // even when the cursor leaves the capsule (clicks stay unaffected)
+      try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) } catch { /* noop */ }
+    }
     d.moved = true
     rafRef.current = true
     requestAnimationFrame(() => {
