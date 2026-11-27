@@ -35,6 +35,10 @@ export function TextEditor({ obj, zoom }: { obj: TextObj; zoom: number }) {
   }, [obj.id])
 
   const commit = (text: string, close?: boolean) => {
+    if (text === obj.text) {
+      if (close) dispatch({ type: 'SET_EDITING_TEXT', id: null })
+      return
+    }
     const m = textMetrics({ ...obj, text })
     dispatch({
       type: 'UPDATE_OBJ',
@@ -71,6 +75,7 @@ export function TextEditor({ obj, zoom }: { obj: TextObj; zoom: number }) {
         dispatch({
           type: 'UPDATE_OBJ',
           id: obj.id,
+          hist: false,
           patch: { text, w: Math.max(obj.w, m.w), h: Math.max(44, m.h) },
         })
       }}

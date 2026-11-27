@@ -81,7 +81,7 @@ export type Action =
   | { type: 'SET_NAME'; name: string }
   | { type: 'COMMIT_STROKE'; stroke: Stroke }
   | { type: 'ADD_OBJ'; obj: Elem }
-  | { type: 'UPDATE_OBJ'; id: string; patch: Partial<Elem> | Record<string, unknown> }
+  | { type: 'UPDATE_OBJ'; id: string; patch: Partial<Elem> | Record<string, unknown>; hist?: boolean }
   | { type: 'DELETE_ELEMS'; ids: string[] }
   | { type: 'MOVE_STROKES'; ids: string[]; dx: number; dy: number }
   | { type: 'RECOLOR_STROKES'; ids: string[]; color: string }
@@ -139,11 +139,15 @@ function reducer(state: State, action: Action): State {
       return withHistory(state, { ...state.doc, elems: [...state.doc.elems, action.stroke] })
     case 'ADD_OBJ':
       return withHistory(state, { ...state.doc, elems: [...state.doc.elems, action.obj] })
-    case 'UPDATE_OBJ':
-      return withHistory(state, {
+    case 'UPDATE_OBJ': {
+      const next = {
         ...state.doc,
         elems: state.doc.elems.map(e => (e.id === action.id ? ({ ...e, ...action.patch } as Elem) : e)),
-      })
+      }
+      // in-place edits (typing inside a text box) update live without flooding
+      // the undo stack; the edit session commits one entry when it finishes
+      return action.hist === false ? { ...state, doc: next } : withHistory(state, next)
+    }
     case 'DELETE_ELEMS':
       return withHistory(state, {
         ...state.doc,

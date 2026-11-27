@@ -361,7 +361,7 @@ function FontControls() {
     | undefined
   const [colorOpen, setColorOpen] = useState(false)
   if (!obj) return null
-  const patch = (p: Record<string, unknown>) => dispatch({ type: 'UPDATE_OBJ', id: obj.id, patch: p as never })
+  const patch = (p: Record<string, unknown>) => dispatch({ type: 'UPDATE_OBJ', id: obj.id, hist: false, patch: p as never })
 
   return (
     <>
