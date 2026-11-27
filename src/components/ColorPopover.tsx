@@ -125,7 +125,8 @@ export function ColorPopover({ target, onClose }: Props) {
             className="cpop-slider"
             type="range" min={5} max={100} value={opacityPct}
             style={{
-              background: `linear-gradient(to right, ${state.color} ${opacityPct}%, rgba(120,120,128,0.22) ${opacityPct}%)`,
+              // iOS picker style: current colour fading over a checkerboard
+              background: `linear-gradient(to right, ${state.color}00, ${state.color}), repeating-conic-gradient(#c9c9cf 0% 25%, #ececf0 0% 50%) 0 0 / 10px 10px`,
             }}
             onChange={e => setOpacity(Number(e.target.value) / 100)}
           />
