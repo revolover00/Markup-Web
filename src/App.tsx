@@ -67,14 +67,10 @@ function AppInner() {
     const near = new Set<string>()
     const io = new IntersectionObserver(
       entries => {
-        let best: { el: HTMLElement; ratio: number } | null = null
         for (const en of entries) {
           const id = (en.target as HTMLElement).dataset.page
           if (!id) continue
           if (en.isIntersecting) near.add(id)
-          if (!best || en.intersectionRatio > best.ratio) {
-            best = { el: en.target as HTMLElement, ratio: en.intersectionRatio }
-          }
         }
         setNearIds(prev => {
           let changed = false
@@ -91,15 +87,46 @@ function AppInner() {
           }
           return changed ? next : prev
         })
-        if (best && best.ratio > 0.35) {
-          const id = best.el.dataset.page
-          if (id && id !== state.currentPageId) dispatch({ type: 'SET_CURRENT_PAGE', id })
-        }
       },
       { root: document.querySelector('.viewport'), rootMargin: '120% 0px 120% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
     )
     wraps.forEach(w => io.observe(w))
     return () => io.disconnect()
+  }, [state.doc.pages, state.zoom, dispatch])
+
+  // ── current page = the page with the largest overlap with the viewport ──
+  // IntersectionObserver callbacks only deliver CHANGED entries, so picking
+  // the best ratio among them races with scrolling and desyncs the current
+  // page from what is actually on screen (touch then landed on a page that
+  // was not "current" and was silently ignored). A rAF-throttled scroll
+  // handler measuring real geometry keeps them glued together.
+  useEffect(() => {
+    const vp = document.querySelector('.viewport') as HTMLElement | null
+    if (!vp || !state.doc.pages.length) return
+    let raf = 0
+    const update = () => {
+      raf = 0
+      const vpr = vp.getBoundingClientRect()
+      let bestId = ''
+      let bestOverlap = vpr.height * 0.3
+      for (const w of Array.from(vp.querySelectorAll('.page-wrap')) as HTMLElement[]) {
+        const id = w.dataset.page
+        if (!id) continue
+        const r = w.getBoundingClientRect()
+        const overlap = Math.min(r.bottom, vpr.bottom) - Math.max(r.top, vpr.top)
+        if (overlap > bestOverlap) { bestOverlap = overlap; bestId = id }
+      }
+      if (bestId && bestId !== state.currentPageId) dispatch({ type: 'SET_CURRENT_PAGE', id: bestId })
+    }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update) }
+    vp.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    update()
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      vp.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
   }, [state.doc.pages, state.zoom, dispatch, state.currentPageId])
 
   // ── helpers ──
