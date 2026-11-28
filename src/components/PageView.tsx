@@ -6,7 +6,7 @@ import type {
 } from '../types'
 import { bbox, dist, pointInPoly, rectsOverlap, strokeHitByLasso, uid } from '../lib/geometry'
 import { recognizeShape } from '../lib/shapes'
-import { composePage, drawLiveStroke, drawObj } from '../lib/render'
+import { canvasBudgetPx, composePage, drawLiveStroke, drawObj } from '../lib/render'
 import { useImages } from '../lib/assets'
 import { DotsIcon } from './icons'
 import { ColorPopover } from './ColorPopover'
@@ -14,7 +14,7 @@ import type { ColorTarget } from './ColorPopover'
 import { TextEditor } from './TextEditor'
 
 const DPR = () => Math.min(2.5, window.devicePixelRatio || 1)
-const MAX_OVERLAY_PIXELS = 12_000_000
+const MAX_OVERLAY_PIXELS = canvasBudgetPx()
 function capScaleClient(page: { w: number; h: number }, scale: number): number {
   const raw = page.w * scale * (page.h * scale)
   if (raw > MAX_OVERLAY_PIXELS) return scale * Math.sqrt(MAX_OVERLAY_PIXELS / raw)

@@ -433,7 +433,17 @@ function shapePath(kind: string, x: number, y: number, w: number, h: number): Pa
 
 // Hard pixel budget per page bitmap: keeps even zoomed 3× A4 renders under
 // ~50 MB GPU memory so huge documents never crash the tab (mobile included).
-const MAX_COMPOSE_PIXELS = 12_000_000
+// Per-canvas pixel budget. A single capped canvas at 12M px is ~48MB of
+// raster memory; a few pages × two canvases at high devicePixelRatio used to
+// push past what memory-constrained renderers can hold and crashed the tab.
+// The budget shrinks on ultra-dense displays (dpr³ → 5M px ≈ 20MB each) while
+// normal-density devices (iPad-class, dpr ≤ 2) keep the full 12M quality cap.
+export function canvasBudgetPx(): number {
+  const dpr = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1
+  return Math.min(12_000_000, Math.round(45_000_000 / (dpr * dpr)))
+}
+
+const MAX_COMPOSE_PIXELS = canvasBudgetPx()
 
 function capScale(page: { w: number; h: number }, scale: number): number {
   const raw = page.w * scale * (page.h * scale)
