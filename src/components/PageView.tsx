@@ -71,7 +71,7 @@ export function PageView({ page, active, near }: Props) {
     | null
   >(null)
   // multi-touch: one finger draws, two fingers pan/zoom the canvas (iPad feel)
-  const touchPts = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const touchPts = useRef<Map<number, { x: number; y: number; cx: number; cy: number }>>(new Map())
   const gesturingRef = useRef(false)
   const [recomposeTick, setRecomposeTick] = useState(0)
   const gesture = useRef<{
@@ -405,7 +405,7 @@ export function PageView({ page, active, near }: Props) {
     const pt = toPage(e)
 
     // track every active pointer; a second finger switches to pan/zoom
-    touchPts.current.set(e.pointerId, { x: pt.x, y: pt.y })
+    touchPts.current.set(e.pointerId, { x: pt.x, y: pt.y, cx: e.clientX, cy: e.clientY })
     if (touchPts.current.size === 2) {
       strokeRef.current = null
       lassoRef.current = null
@@ -418,10 +418,13 @@ export function PageView({ page, active, near }: Props) {
       const vp = document.querySelector('.viewport') as HTMLElement | null
       const pts = [...touchPts.current.values()]
       gesture.current = {
-        dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) * zoom || 1,
+        // screen-space start distance — page coords rescale with zoom, which
+        // would compound the ratio frame over frame and run away to the clamp
+        dist: Math.hypot(pts[0].cx - pts[1].cx, pts[0].cy - pts[1].cy) || 1,
         zoom,
         scroll: { top: vp?.scrollTop ?? 0, left: vp?.scrollLeft ?? 0 },
-        cx: e.clientX, cy: e.clientY,
+        // gesture midpoint (pinch scales about it, pan tracks it)
+        cx: (pts[0].cx + pts[1].cx) / 2, cy: (pts[0].cy + pts[1].cy) / 2,
       }
       return
     }
@@ -540,18 +543,23 @@ export function PageView({ page, active, near }: Props) {
 
     // touch gesture handling: only when 2+ fingers are down
     if (touchPts.current.has(e.pointerId)) {
-      touchPts.current.set(e.pointerId, { x: pt.x, y: pt.y })
+      touchPts.current.set(e.pointerId, { x: pt.x, y: pt.y, cx: e.clientX, cy: e.clientY })
       const g = gesture.current
       if (g && touchPts.current.size >= 2) {
         const pts = [...touchPts.current.values()]
         if (pts.length < 2) return
-        const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) * zoom
+        const d = Math.hypot(pts[0].cx - pts[1].cx, pts[0].cy - pts[1].cy)
         const vp = document.querySelector('.viewport') as HTMLElement | null
         const ratio = d / g.dist
         const nextZoom = Math.max(0.25, Math.min(4, g.zoom * ratio))
+        // scale about the fingers' midpoint and pan with it (content follows
+        // the fingers, like Markup on iPad): the content point under the
+        // start midpoint stays under the live midpoint at the new zoom
+        const midX = (pts[0].cx + pts[1].cx) / 2
+        const midY = (pts[0].cy + pts[1].cy) / 2
         if (vp) {
-          vp.scrollTop = g.scroll.top * (nextZoom / g.zoom) - (g.cy - e.clientY)
-          vp.scrollLeft = g.scroll.left - (g.cx - e.clientX)
+          vp.scrollTop = (g.scroll.top + g.cy) * (nextZoom / g.zoom) - midY
+          vp.scrollLeft = (g.scroll.left + g.cx) * (nextZoom / g.zoom) - midX
         }
         if (Math.abs(nextZoom - zoom) > 0.008) dispatch({ type: 'SET_ZOOM', zoom: nextZoom })
         return

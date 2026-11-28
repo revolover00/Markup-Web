@@ -168,7 +168,11 @@ function AppInner() {
       const h = Math.round(w * (probe ? probe.naturalHeight / probe.naturalWidth : A4.h / A4.w))
       const page = newPage(w, Math.min(Math.max(h, 400), A4.h * 3))
       page.bg = finalUrl
-      dispatch({ type: 'IMPORT_PAGES', pages: [page] })
+      if (state.doc.pages.length <= 1 && state.doc.elems.length === 0) {
+        dispatch({ type: 'LOAD_DOC', doc: { ...state.doc, name: file.name.replace(/\.[a-z]+$/i, ''), pages: [page], elems: [] } })
+      } else {
+        dispatch({ type: 'IMPORT_PAGES', pages: [page] })
+      }
       setTimeout(() => document.querySelector(`[data-page="${page.id}"]`)?.scrollIntoView({ behavior: 'smooth' }), 80)
     } finally {
       setImportProgress(null)
@@ -192,6 +196,9 @@ function AppInner() {
       const MAX_PIXELS = 5_500_000 // per page render cap (~2600×2100)
       let batch: Page[] = []
       let firstId = ''
+      // opening a file onto an untouched document replaces it (Markup on
+      // iPad starts a fresh document) — no stray blank page ahead of the PDF
+      let startFresh = state.doc.pages.length <= 1 && state.doc.elems.length === 0
       for (let i = 1; i <= total; i++) {
         if (cancelImportRef.current) break
         const pg = await pdf.getPage(i)
@@ -215,13 +222,25 @@ function AppInner() {
         if (!firstId) firstId = page.id
         batch.push(page)
         if (batch.length === 6) {
-          dispatch({ type: 'IMPORT_PAGES', pages: batch })
+          if (startFresh) {
+            dispatch({ type: 'LOAD_DOC', doc: { ...state.doc, name: file.name.replace(/\.pdf$/i, ''), pages: batch, elems: [] } })
+            startFresh = false
+          } else {
+            dispatch({ type: 'IMPORT_PAGES', pages: batch })
+          }
           batch = []
         }
         setImportProgress({ done: i, total, label: file.name })
         await new Promise(r => setTimeout(r, i % 3 === 0 ? 24 : 0)) // yield to UI
       }
-      if (batch.length) dispatch({ type: 'IMPORT_PAGES', pages: batch })
+      if (batch.length) {
+        if (startFresh) {
+          dispatch({ type: 'LOAD_DOC', doc: { ...state.doc, name: file.name.replace(/\.pdf$/i, ''), pages: batch, elems: [] } })
+          startFresh = false
+        } else {
+          dispatch({ type: 'IMPORT_PAGES', pages: batch })
+        }
+      }
       const target = firstId
       if (target && !cancelImportRef.current) {
         setTimeout(() => document.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ behavior: 'smooth' }), 150)
