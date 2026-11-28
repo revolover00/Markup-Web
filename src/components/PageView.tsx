@@ -386,8 +386,19 @@ export function PageView({ page, active, near }: Props) {
   }
 
   // ── pointer routing ──
+  // Real fingers can land on a page a beat before the scroll-spy promotes it
+  // to "current" — any on-screen page stays interactive (draw on what you
+  // touch, like Markup on iPad).
+  const visibleNow = () => {
+    const el = composeRef.current
+    const vp = document.querySelector('.viewport')
+    if (!el || !vp) return false
+    const r = el.getBoundingClientRect()
+    const v = vp.getBoundingClientRect()
+    return r.bottom > v.top + 4 && r.top < v.bottom - 4
+  }
   const onPointerDown = (e: React.PointerEvent) => {
-    if (!active) return
+    if (!active && !visibleNow()) return
     const target = e.target as HTMLElement
     if (target.closest('.obj-editor, .ruler, .sel-bar, .menu')) return
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) } catch { /* synthetic or released pointer */ }
@@ -524,7 +535,7 @@ export function PageView({ page, active, near }: Props) {
   }
 
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!active) return
+    if (!active && !visibleNow()) return
     const pt = toPage(e)
 
     // touch gesture handling: only when 2+ fingers are down
@@ -608,7 +619,7 @@ export function PageView({ page, active, near }: Props) {
   }
 
   const onPointerUp = (e: React.PointerEvent) => {
-    if (!active) return
+    if (!active && !visibleNow()) return
     const pt = toPage(e)
     touchPts.current.delete(e.pointerId)
     if (touchPts.current.size < 2 && gesture.current) {
