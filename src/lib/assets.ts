@@ -8,9 +8,33 @@ export function useUid(): string {
   }, [])()
 }
 
-// image element cache for canvas rendering
+// image element cache for canvas rendering.
+// Decoded bitmaps are the dominant memory cost for large PDF/photo
+// documents (a 1224×1584 JPEG decodes to ~7.7MB), so the cache is an
+// LRU with a decoded-pixel budget — least-recently-used images are
+// dropped and re-decoded on demand instead of accumulating hundreds of
+// megabytes and killing the tab on memory-constrained devices.
 const imgCache = new Map<string, HTMLImageElement>()
 const imgPending = new Map<string, Promise<HTMLImageElement | null>>()
+const IMG_BUDGET_PX = 26_000_000 // ~104MB of decoded RGBA at most
+let imgBudgetUsed = 0
+
+function imgPx(img: HTMLImageElement): number {
+  return (img.naturalWidth || 1) * (img.naturalHeight || 1)
+}
+
+function lruEvict() {
+  for (const [src, img] of imgCache) {
+    if (imgBudgetUsed <= IMG_BUDGET_PX) break
+    imgBudgetUsed -= imgPx(img)
+    imgCache.delete(src)
+  }
+}
+
+function lruTouch(src: string, img: HTMLImageElement) {
+  imgCache.delete(src)
+  imgCache.set(src, img)
+}
 
 export function loadImage(src: string): Promise<HTMLImageElement | null> {
   const hit = imgCache.get(src)
@@ -19,7 +43,13 @@ export function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (pending) return pending
   const p = new Promise<HTMLImageElement | null>(resolve => {
     const img = new Image()
-    img.onload = () => { imgCache.set(src, img); imgPending.delete(src); resolve(img) }
+    img.onload = () => {
+      imgBudgetUsed += imgPx(img)
+      imgCache.set(src, img)
+      lruEvict()
+      imgPending.delete(src)
+      resolve(img)
+    }
     img.onerror = () => { imgPending.delete(src); resolve(null) }
     img.src = src
   })
@@ -28,7 +58,9 @@ export function loadImage(src: string): Promise<HTMLImageElement | null> {
 }
 
 export function getCachedImage(src: string): HTMLImageElement | null {
-  return imgCache.get(src) ?? null
+  const img = imgCache.get(src)
+  if (img) lruTouch(src, img)
+  return img ?? null
 }
 
 export function useImages(srcs: string[]): Map<string, HTMLImageElement> {

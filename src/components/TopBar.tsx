@@ -123,22 +123,54 @@ export function PagesRail({ open }: { open: boolean }) {
 
 import { useEffect, useMemo } from 'react'
 import { composePage } from '../lib/render'
-import { useImages } from '../lib/assets'
+import { loadImage } from '../lib/assets'
 import type { Elem, Page } from '../types'
+
+// Thumbnails compose one per frame through this queue: opening the rail on a
+// 60-page PDF must not fire 60 full-resolution image decodes at once (that
+// alone can OOM a memory-constrained tab). Composing progressively also keeps
+// scrolling smooth while the rail fills.
+const thumbQueue: Array<() => void> = []
+let thumbPumping = false
+function scheduleThumb(fn: () => void) {
+  thumbQueue.push(fn)
+  if (thumbPumping) return
+  thumbPumping = true
+  const step = () => {
+    const job = thumbQueue.shift()
+    if (!job) { thumbPumping = false; return }
+    job()
+    requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
 
 function ThumbCanvas({ page }: { page: Page }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const { state } = useStore()
   const elems = useMemo(() => state.doc.elems.filter(e => e.page === page.id), [state.doc.elems, page.id]) as Elem[]
   const srcs = useMemo(() => [page.bg, ...elems.filter(e => e.kind === 'image' || e.kind === 'signature').map(e => (e as { src: string }).src)].filter(Boolean) as string[], [page.bg, elems])
-  const images = useImages(srcs)
 
   useEffect(() => {
-    const c = ref.current
-    if (!c) return
-    const scale = 150 / page.w
-    composePage(c, page, elems, { scale, images })
-  }, [page, elems, images])
+    let alive = false
+    scheduleThumb(() => { alive = true })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    scheduleThumb(async () => {
+      const c = ref.current
+      if (!alive || !c) return
+      const pairs = await Promise.all(srcs.map(async s => [s, await loadImage(s)] as const))
+      if (!alive || !ref.current) return
+      const images = new Map<string, HTMLImageElement>()
+      for (const [s, img] of pairs) if (img) images.set(s, img)
+      const scale = 150 / page.w
+      composePage(c, page, elems, { scale, images })
+    })
+    return () => { alive = false }
+  }, [page, elems, srcs])
 
   return <canvas ref={ref} className="thumb-canvas" style={{ width: 84, height: (84 * page.h) / page.w }} />
 }

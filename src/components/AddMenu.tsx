@@ -247,7 +247,7 @@ function SigPad({ onSave, onCancel }: { onSave: (dataUrl: string) => void; onCan
           ref={ref} width={960} height={440}
           className="sig-pad"
           onPointerDown={e => {
-            ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+            try { (e.target as HTMLElement).setPointerCapture(e.pointerId) } catch { /* noop */ }
             curRef.current = [pos(e)]
             ptsRef.current.push(curRef.current)
             setEmpty(false)

@@ -390,7 +390,7 @@ export function PageView({ page, active, near }: Props) {
     if (!active) return
     const target = e.target as HTMLElement
     if (target.closest('.obj-editor, .ruler, .sel-bar, .menu')) return
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) } catch { /* synthetic or released pointer */ }
     const pt = toPage(e)
 
     // track every active pointer; a second finger switches to pan/zoom
@@ -905,11 +905,11 @@ export function PageView({ page, active, near }: Props) {
   )
 
   function startRulerDrag(ev: React.PointerEvent) {
-    ;(ev.target as HTMLElement).setPointerCapture(ev.pointerId)
+    try { (ev.target as HTMLElement).setPointerCapture(ev.pointerId) } catch { /* noop */ }
     rulerDrag.current = { type: 'move', sx: ev.clientX, sy: ev.clientY, cx: ruler.cx, cy: ruler.cy }
   }
   function startRulerRotate(ev: React.PointerEvent) {
-    ;(ev.target as HTMLElement).setPointerCapture(ev.pointerId)
+    try { (ev.target as HTMLElement).setPointerCapture(ev.pointerId) } catch { /* noop */ }
     const rect = overlayRef.current!.getBoundingClientRect()
     const s = rect.width / page.w
     const px = (ev.clientX - rect.left) / s, py = (ev.clientY - rect.top) / s
