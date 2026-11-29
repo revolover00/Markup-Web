@@ -99,6 +99,25 @@ function AppInner() {
     return () => clearTimeout(t)
   }, [state.doc])
 
+  // flush a save when the tab is being closed/reloaded — a pending debounced
+  // write would otherwise be killed mid-transaction
+  useEffect(() => {
+    const flush = () => {
+      const doc = docRef.current
+      const prev = savedDocRef.current
+      if (!doc || prev === doc) return
+      const changedBgs = new Set<string>()
+      const prevBg = new Map((prev?.pages ?? []).map(p => [p.id, p.bg]))
+      for (const p of doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
+      const pdfChanged = (doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
+      void idbSaveDoc(doc, changedBgs, pdfChanged)
+      savedDocRef.current = doc
+      lastSaveAtRef.current = Date.now()
+    }
+    window.addEventListener('pagehide', flush)
+    return () => window.removeEventListener('pagehide', flush)
+  }, [])
+
   useEffect(() => {
     savePrefs({
       autoMinimize: state.autoMinimize,
