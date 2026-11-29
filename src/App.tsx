@@ -8,7 +8,7 @@ import { Palette } from './components/Palette'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
 import { savePrefs } from './lib/storage'
 import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
-import { loadImage } from './lib/assets'
+import { bgSrc, loadImage } from './lib/assets'
 import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
 
 export default function App() {
@@ -39,9 +39,25 @@ function AppInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // ── autosave (IndexedDB) + prefs ──
+  // ── autosave (IndexedDB, split-key) + prefs ──
+  // Backgrounds and the source PDF live under their own keys, so a stroke
+  // edit rewrites a few KB of metadata instead of hundreds of MB. Changed
+  // backgrounds are detected by object identity against the last saved doc.
+  const savedDocRef = useRef<Doc | null>(null)
   useEffect(() => {
-    const t = setTimeout(() => { void idbSaveDoc(state.doc) }, 700)
+    const t = setTimeout(() => {
+      const prev = savedDocRef.current
+      const changedBgs = new Set<string>()
+      if (prev) {
+        const prevBg = new Map(prev.pages.map(p => [p.id, p.bg]))
+        for (const p of state.doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
+      } else {
+        for (const p of state.doc.pages) if (p.bg) changedBgs.add(p.id)
+      }
+      const pdfChanged = (state.doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
+      void idbSaveDoc(state.doc, changedBgs, pdfChanged)
+      savedDocRef.current = state.doc
+    }, 700)
     return () => clearTimeout(t)
   }, [state.doc])
 
@@ -133,7 +149,7 @@ function AppInner() {
   async function ensureImages(pages: Page[]) {
     const map = new Map<string, HTMLImageElement>()
     const srcs = new Set<string>()
-    for (const p of pages) if (p.bg) srcs.add(p.bg)
+    for (const p of pages) { const src = bgSrc(p.bg); if (src) srcs.add(src) }
     for (const e of state.doc.elems) {
       if (e.kind === 'image' || e.kind === 'signature') srcs.add(e.src)
     }
