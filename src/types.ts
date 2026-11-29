@@ -120,6 +120,9 @@ export interface Page {
   // the page carries only its dimensions at import time; its background is
   // rasterized on demand when the page becomes visible.
   pdfPage?: number
+  // true once the background is a sharp full-resolution render; false/absent
+  // means the current background (if any) is a fast low-res preview
+  bgFull?: boolean
 }
 
 export interface Doc {

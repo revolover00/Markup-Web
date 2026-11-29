@@ -8,7 +8,7 @@ import { Palette } from './components/Palette'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
 import { savePrefs } from './lib/storage'
 import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
-import { setPdfSource, ensureBgNow } from './lib/pdfback'
+import { setPdfSource, ensureBgNow, ensurePreview, setImportActive } from './lib/pdfback'
 import { packMarkup, unpackMarkup } from './lib/markupfile'
 import { bgSrc, loadImage } from './lib/assets'
 import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
@@ -45,6 +45,27 @@ function AppInner() {
   useEffect(() => {
     setPdfSource(state.doc.pdfSrc ?? null, a => dispatch(a))
   }, [state.doc.pdfSrc, dispatch])
+
+  // ── background preview generation: every lazy page gets a fast low-res
+  // background so nothing is ever white, walking pages in order ──
+  const docRef = useRef(state.doc)
+  docRef.current = state.doc
+  const previewTokenRef = useRef(0)
+  useEffect(() => {
+    if (!state.doc.pdfSrc) return
+    const lazy = state.doc.pages.filter(p => p.pdfPage != null && !p.bg)
+    if (!lazy.length) return
+    const token = ++previewTokenRef.current
+    ;(async () => {
+      for (let i = 0; i < lazy.length; i++) {
+        if (previewTokenRef.current !== token) return
+        const cur = docRef.current.pages.find(x => x.id === lazy[i].id)
+        if (!cur || cur.bg) continue
+        await ensurePreview(cur, a => dispatch(a))
+        if (i % 25 === 24) await new Promise(r => setTimeout(r, 120)) // breathe
+      }
+    })()
+  }, [state.doc.pdfSrc, state.doc.pages.length, dispatch])
 
   // ── autosave (IndexedDB, split-key) + prefs ──
   // Backgrounds and the source PDF live under their own keys, so a stroke
@@ -105,13 +126,13 @@ function AppInner() {
               // only unmount when fully outside the enlarged margin
               const r = (en.target as HTMLElement).getBoundingClientRect()
               const vh = window.innerHeight
-              if (r.bottom < -vh * 1.4 || r.top > vh * 2.4) { next.delete(id); changed = true }
+              if (r.bottom < -vh * 0.75 || r.top > vh * 1.75) { next.delete(id); changed = true }
             }
           }
           return changed ? next : prev
         })
       },
-      { root: document.querySelector('.viewport'), rootMargin: '120% 0px 120% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
+      { root: document.querySelector('.viewport'), rootMargin: '75% 0px 75% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
     )
     wraps.forEach(w => io.observe(w))
     return () => io.disconnect()
@@ -212,6 +233,8 @@ function AppInner() {
     // zero page bitmaps to the JS heap at import time.
     cancelImportRef.current = false
     setImportProgress({ done: 0, total: 0, label: file.name })
+    setImportActive(true) // lazy rendering waits; the import worker owns the file
+    let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null
     try {
       const CHUNK = 262144
       const pdfjsLib = await import('pdfjs-dist')
@@ -227,12 +250,13 @@ function AppInner() {
       transport.requestDataRange = async (begin: number, end: number) => {
         transport.onDataRange(begin, new Uint8Array(await file.slice(begin, end).arrayBuffer()))
       }
-      const pdf = await pdfjsLib.getDocument({
+      loadingTask = pdfjsLib.getDocument({
         range: transport,
         rangeChunkSize: CHUNK,
         disableAutoFetch: true,
         disableStream: true,
-      }).promise
+      })
+      const pdf = await loadingTask.promise
       const total = pdf.numPages
       setImportProgress({ done: 0, total, label: file.name })
       const startFresh = state.doc.pages.length <= 1 && state.doc.elems.length === 0
@@ -294,8 +318,12 @@ function AppInner() {
     } catch (err) {
       console.error('PDF import failed', err)
     } finally {
+      // destroy the metadata worker — a leaked worker per import was a real
+      // memory crash vector on 4GB devices
+      setImportActive(false)
       setImportProgress(null)
       cancelImportRef.current = false
+      if (loadingTask) { try { await loadingTask.destroy() } catch { /* already gone */ } }
     }
   }
   // ── import/export events ──
@@ -319,7 +347,7 @@ function AppInner() {
         const blob = await ensureBgNow(p)
         if (blob) {
           materialized.set(p.id, blob)
-          dispatch({ type: 'SET_PAGE_BG', pageId: p.id, bg: blob, materialize: true })
+          dispatch({ type: 'SET_PAGE_BG', pageId: p.id, bg: blob, materialize: true, full: true })
         }
         setImportProgress({ done: idx + 1, total: lazy.length, label: 'Rendering pages' })
       }

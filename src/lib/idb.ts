@@ -46,7 +46,7 @@ export interface SavedDocMeta {
 export async function idbSaveDoc(
   doc: {
     name: string
-    pages: Array<{ id: string; w: number; h: number; bg?: unknown; pdfPage?: number }>
+    pages: Array<{ id: string; w: number; h: number; bg?: unknown; pdfPage?: number; bgFull?: boolean }>
     elems: unknown[]
     pdfSrc?: Blob
   },
@@ -58,7 +58,7 @@ export async function idbSaveDoc(
     const meta = {
       name: doc.name,
       elems: doc.elems,
-      pages: doc.pages.map(p => ({ id: p.id, w: p.w, h: p.h, pdfPage: p.pdfPage })),
+      pages: doc.pages.map(p => ({ id: p.id, w: p.w, h: p.h, pdfPage: p.pdfPage, bgFull: p.bgFull })),
       pdfSrc: doc.pdfSrc ? { present: true } : undefined,
     }
     // pass 1: metadata + pdf + changed backgrounds

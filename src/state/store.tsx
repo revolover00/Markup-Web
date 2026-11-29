@@ -100,7 +100,7 @@ export type Action =
   | { type: 'ADD_PAGE' }
   | { type: 'DELETE_PAGE'; id: string }
   | { type: 'IMPORT_PAGES'; pages: Page[] }
-  | { type: 'SET_PAGE_BG'; pageId: string; bg?: string | Blob; w?: number; h?: number; materialize?: boolean }
+  | { type: 'SET_PAGE_BG'; pageId: string; bg?: string | Blob; w?: number; h?: number; materialize?: boolean; full?: boolean }
   | { type: 'SET_PDF_SRC'; src: Blob }
   | { type: 'SET_CURRENT_PAGE'; id: string }
   | { type: 'SET_ZOOM'; zoom: number }
@@ -247,7 +247,7 @@ function reducer(state: State, action: Action): State {
           doc: {
             ...state.doc,
             pages: state.doc.pages.map(p =>
-              p.id === action.pageId ? { ...p, bg: action.bg ?? p.bg } : p,
+              p.id === action.pageId ? { ...p, bg: action.bg ?? p.bg, bgFull: action.full === true } : p,
             ),
           },
         }

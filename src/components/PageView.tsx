@@ -8,7 +8,7 @@ import { bbox, dist, pointInPoly, rectsOverlap, strokeHitByLasso, uid } from '..
 import { recognizeShape } from '../lib/shapes'
 import { canvasBudgetPx, composePage, drawLiveStroke, drawObj } from '../lib/render'
 import { bgSrc, useImages } from '../lib/assets'
-import { ensureBg } from '../lib/pdfback'
+import { ensureBg, ensureFull, cancelFull } from '../lib/pdfback'
 import { DotsIcon } from './icons'
 import { ColorPopover } from './ColorPopover'
 import type { ColorTarget } from './ColorPopover'
@@ -104,12 +104,23 @@ export function PageView({ page, active, near }: Props) {
   // live overlay bitmap scale (capped — huge zooms must not OOM the tab)
   const overlayScaleRef = useRef(zoom * dpr)
 
+  // ── lazy pages: instant low-res preview, then a sharp render once the page
+  // proves it is actually being looked at (380ms mounted) ──
+  useEffect(() => {
+    if (page.pdfPage == null || page.bg) return
+    ensureBg(page, dispatch)
+  }, [page.id, page.pdfPage, page.bg, dispatch])
+  useEffect(() => {
+    if (page.pdfPage == null || (page.bg && page.bgFull)) return
+    const t = setTimeout(() => ensureFull(page, dispatch), 380)
+    return () => clearTimeout(t)
+  }, [page.id, page.pdfPage, page.bg, page.bgFull, dispatch])
+  useEffect(() => () => cancelFull(page.id), [page.id])
+
   // ── compose page bitmap + size canvases ──
   useEffect(() => {
     const canvas = composeRef.current
     if (!canvas) return
-    // lazily-backed PDF page: request its background as soon as it mounts
-    if (!page.bg && page.pdfPage != null) ensureBg(page, dispatch)
     if (gesturingRef.current) {
       // mid-pinch: stretch the existing bitmap (cheap), real recompose on end
       canvas.style.width = `${page.w * zoom}px`
