@@ -3,7 +3,7 @@
 
 import { getStroke } from 'perfect-freehand'
 import type { Doc, DrawToolId, Elem, LoupeObj, Page, Pt, ShapeObj, Stroke, TextObj } from '../types'
-import { loadImage } from './assets'
+import { bgSrc } from './assets'
 
 // ── Tool render parameters ───────────────────────────────────────────────────
 
@@ -483,7 +483,8 @@ export function composePage(
   octx.setTransform(scale, 0, 0, scale, 0, 0)
   octx.fillStyle = '#ffffff'
   octx.fillRect(0, 0, page.w, page.h)
-  const bg = page.bg ? images.get(page.bg) : null
+  const bgKey = bgSrc(page.bg)
+  const bg = bgKey ? images.get(bgKey) : null
   if (bg) {
     const r = fitContain(bg.naturalWidth, bg.naturalHeight, page.w, page.h)
     octx.drawImage(bg, r.x, r.y, r.w, r.h)

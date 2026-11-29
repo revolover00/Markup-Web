@@ -112,13 +112,23 @@ export interface Page {
   id: string
   w: number
   h: number
-  bg?: string // data URL background (imported image page or rendered PDF page)
+  // Background material (imported image page or rendered PDF page). Blobs are
+  // disk-backed — a 300-page scanned PDF contributes nothing to the JS heap.
+  // string data URLs remain valid for older saved documents.
+  bg?: string | Blob
+  // Set on pages that belong to a lazily-rendered source PDF (see Doc.pdfSrc):
+  // the page carries only its dimensions at import time; its background is
+  // rasterized on demand when the page becomes visible.
+  pdfPage?: number
 }
 
 export interface Doc {
   name: string
   pages: Page[]
   elems: Elem[]
+  // Original PDF file backing a lazily-rendered document. Stored once as a
+  // Blob (disk-backed) and rendered page-by-page on visibility.
+  pdfSrc?: Blob
 }
 
 export type Selection =

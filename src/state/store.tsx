@@ -99,8 +99,8 @@ export type Action =
   | { type: 'SET_SIGNATURES'; signatures: string[] }
   | { type: 'ADD_PAGE' }
   | { type: 'DELETE_PAGE'; id: string }
-  | { type: 'SET_PAGE_BG'; pageId: string; bg?: string; w?: number; h?: number }
   | { type: 'IMPORT_PAGES'; pages: Page[] }
+  | { type: 'SET_PAGE_BG'; pageId: string; bg?: string | Blob; w?: number; h?: number; materialize?: boolean }
   | { type: 'SET_CURRENT_PAGE'; id: string }
   | { type: 'SET_ZOOM'; zoom: number }
   | { type: 'SET_PALETTE_POS'; pos: { edge: Edge; offset: number } }
@@ -239,6 +239,18 @@ function reducer(state: State, action: Action): State {
       })
     }
     case 'SET_PAGE_BG':
+      if (action.materialize) {
+        // materializing a lazily-rendered PDF background — not an undoable edit
+        return {
+          ...state,
+          doc: {
+            ...state.doc,
+            pages: state.doc.pages.map(p =>
+              p.id === action.pageId ? { ...p, bg: action.bg ?? p.bg } : p,
+            ),
+          },
+        }
+      }
       return withHistory(state, {
         ...state.doc,
         pages: state.doc.pages.map(p =>

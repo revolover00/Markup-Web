@@ -57,6 +57,18 @@ export function loadImage(src: string): Promise<HTMLImageElement | null> {
   return p
 }
 
+// Page backgrounds are either string sources (data URL / blob URL) or Blob
+// objects. Blobs get one stable object URL each, cached for the session —
+// object URLs are references to disk-backed data and cost nothing in heap.
+const bgUrlCache = new WeakMap<Blob, string>()
+export function bgSrc(bg: string | Blob | undefined | null): string | null {
+  if (!bg) return null
+  if (typeof bg === 'string') return bg
+  let url = bgUrlCache.get(bg)
+  if (!url) { url = URL.createObjectURL(bg); bgUrlCache.set(bg, url) }
+  return url
+}
+
 export function getCachedImage(src: string): HTMLImageElement | null {
   const img = imgCache.get(src)
   if (img) lruTouch(src, img)
