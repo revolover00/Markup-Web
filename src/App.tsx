@@ -75,7 +75,13 @@ function AppInner() {
   // edit rewrites a few KB of metadata instead of hundreds of MB. Changed
   // backgrounds are detected by object identity against the last saved doc.
   const savedDocRef = useRef<Doc | null>(null)
+  const lastSaveAtRef = useRef(0)
   useEffect(() => {
+    // debounce 700ms — but continuous change streams (lazy backgrounds
+    // materializing one after another) used to reset it forever, so nothing
+    // ever saved during preview generation. A max-wait of 1.5s guarantees a
+    // write even while edits keep landing.
+    const since = Date.now() - lastSaveAtRef.current
     const t = setTimeout(() => {
       const prev = savedDocRef.current
       const changedBgs = new Set<string>()
@@ -88,7 +94,8 @@ function AppInner() {
       const pdfChanged = (state.doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
       void idbSaveDoc(state.doc, changedBgs, pdfChanged)
       savedDocRef.current = state.doc
-    }, 700)
+      lastSaveAtRef.current = Date.now()
+    }, since >= 1500 ? 0 : 700)
     return () => clearTimeout(t)
   }, [state.doc])
 
