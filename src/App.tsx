@@ -268,6 +268,7 @@ function AppInner() {
           const q = c.width * c.height > 4_000_000 ? 0.8 : 0.86
           bg = (await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', q))) ?? undefined
           c.width = c.height = 0
+          await new Promise(r => setTimeout(r, 0)) // yield between eager pages
         }
         pg.cleanup()
         if (bg) page.bg = bg
