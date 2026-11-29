@@ -101,6 +101,7 @@ export type Action =
   | { type: 'DELETE_PAGE'; id: string }
   | { type: 'IMPORT_PAGES'; pages: Page[] }
   | { type: 'SET_PAGE_BG'; pageId: string; bg?: string | Blob; w?: number; h?: number; materialize?: boolean }
+  | { type: 'SET_PDF_SRC'; src: Blob }
   | { type: 'SET_CURRENT_PAGE'; id: string }
   | { type: 'SET_ZOOM'; zoom: number }
   | { type: 'SET_PALETTE_POS'; pos: { edge: Edge; offset: number } }
@@ -266,6 +267,9 @@ function reducer(state: State, action: Action): State {
       })
     case 'SET_CURRENT_PAGE':
       return { ...state, currentPageId: action.id }
+    case 'SET_PDF_SRC':
+      // attaching the source PDF for lazy rendering — not an undoable edit
+      return { ...state, doc: { ...state.doc, pdfSrc: action.src } }
     case 'SET_ZOOM':
       return { ...state, zoom: Math.max(0.25, Math.min(4, action.zoom)) }
     case 'SET_PALETTE_POS':

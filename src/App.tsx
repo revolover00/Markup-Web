@@ -235,23 +235,42 @@ function AppInner() {
       }).promise
       const total = pdf.numPages
       setImportProgress({ done: 0, total, label: file.name })
-      let batch: Page[] = []
-      let firstId = ''
-      // opening a file onto an untouched document replaces it (Markup on
-      // iPad starts a fresh document) and takes ownership of the source PDF;
-      // appending into a document with content falls back to eager rendering
       const startFresh = state.doc.pages.length <= 1 && state.doc.elems.length === 0
+      // appending into a document that already owns a source PDF: adopting a
+      // second one would collide page indices, so those pages render eagerly
+      const eager = !startFresh && !!state.doc.pdfSrc
       let freshDoc: Doc | null = startFresh
         ? { ...state.doc, name: file.name.replace(/\.pdf$/i, ''), pages: [], elems: [], pdfSrc: file }
         : null
+      if (!startFresh && !eager) dispatch({ type: 'SET_PDF_SRC', src: file })
+      let batch: Page[] = []
+      let firstId = ''
       for (let i = 1; i <= total; i++) {
         if (cancelImportRef.current) break
         const pg = await pdf.getPage(i)
         const base = pg.getViewport({ scale: 1 })
         const fit = A4.w / base.width
         const page = newPage(Math.round(base.width * fit), Math.round(base.height * fit))
-        page.pdfPage = i - 1
+        if (!eager) page.pdfPage = i - 1
+        let bg: Blob | undefined
+        if (eager) {
+          // eager render for appended pages — bounded per page, no pdfPage ref
+          let vp = pg.getViewport({ scale: fit * 1.5 })
+          const px = vp.width * vp.height
+          if (px > 5_500_000) vp = pg.getViewport({ scale: fit * 1.5 * Math.sqrt(5_500_000 / px) })
+          const c = document.createElement('canvas')
+          c.width = Math.round(vp.width)
+          c.height = Math.round(vp.height)
+          const ctx = c.getContext('2d')!
+          ctx.fillStyle = '#ffffff'
+          ctx.fillRect(0, 0, c.width, c.height)
+          await pg.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise
+          const q = c.width * c.height > 4_000_000 ? 0.8 : 0.86
+          bg = (await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', q))) ?? undefined
+          c.width = c.height = 0
+        }
         pg.cleanup()
+        if (bg) page.bg = bg
         if (!firstId) firstId = page.id
         batch.push(page)
         if (batch.length >= 24) {
@@ -260,7 +279,7 @@ function AppInner() {
           batch = []
         }
         setImportProgress({ done: i, total, label: file.name })
-        await new Promise(r => setTimeout(r, 0)) // yield to the UI
+        if (!eager) await new Promise(r => setTimeout(r, 0)) // yield to the UI
       }
       if (batch.length) {
         if (freshDoc) { freshDoc = { ...freshDoc, pages: [...freshDoc.pages, ...batch] }; dispatch({ type: 'LOAD_DOC', doc: { ...freshDoc } }) }
@@ -278,8 +297,6 @@ function AppInner() {
       cancelImportRef.current = false
     }
   }
-
-
   // ── import/export events ──
   useEffect(() => {
     const onImage = (ev: Event) => {
