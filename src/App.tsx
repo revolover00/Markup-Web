@@ -9,6 +9,7 @@ import { StickerSheet, SignatureSheet } from './components/AddMenu'
 import { savePrefs } from './lib/storage'
 import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
 import { setPdfSource, ensureBgNow } from './lib/pdfback'
+import { packMarkup, unpackMarkup } from './lib/markupfile'
 import { bgSrc, loadImage } from './lib/assets'
 import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
 
@@ -169,9 +170,9 @@ function AppInner() {
   async function importImage(file: File) {
     setImportProgress({ done: 0, total: 1, label: file.name })
     try {
-      const dataUrl = await readAsDataUrl(file)
-      const img = await loadImage(dataUrl)
-      let finalUrl = dataUrl
+      const url = bgSrc(file)
+      const img = url ? await loadImage(url) : null
+      let bgBlob: Blob = file
       // downscale very large photos — browsers cap canvas at ~16k and huge
       // bitmaps are what crash tabs; 2800px is beyond print quality here
       if (img) {
@@ -182,14 +183,17 @@ function AppInner() {
           c.width = Math.round(img.naturalWidth * s)
           c.height = Math.round(img.naturalHeight * s)
           c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-          finalUrl = file.type === 'image/png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9)
+          bgBlob = (await new Promise<Blob | null>(res =>
+            c.toBlob(res, file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.9),
+          )) ?? file
+          c.width = c.height = 0
         }
       }
-      const probe = await loadImage(finalUrl)
+      const probe = img
       const w = A4.w
       const h = Math.round(w * (probe ? probe.naturalHeight / probe.naturalWidth : A4.h / A4.w))
       const page = newPage(w, Math.min(Math.max(h, 400), A4.h * 3))
-      page.bg = finalUrl
+      page.bg = bgBlob
       if (state.doc.pages.length <= 1 && state.doc.elems.length === 0) {
         dispatch({ type: 'LOAD_DOC', doc: { ...state.doc, name: file.name.replace(/\.[a-z]+$/i, ''), pages: [page], elems: [] } })
       } else {
@@ -314,8 +318,10 @@ function AppInner() {
         downloadBlob(blob, `${state.doc.name || 'markup'}.pdf`)
         setImportProgress(null)
       } else if (kind === 'markup') {
-        const blob = new Blob([JSON.stringify({ app: 'markup-web', version: 1, doc: state.doc })], { type: 'application/json' })
+        setImportProgress({ done: 0, total: state.doc.pages.length + 1, label: 'Packing document' })
+        const blob = await packMarkup(state.doc, (done, total) => setImportProgress({ done, total, label: 'Packing document' }))
         downloadBlob(blob, `${state.doc.name || 'markup'}.markup.json`)
+        setImportProgress(null)
       }
     }
     const onImportFile = () => fileRef.current?.click()
@@ -341,15 +347,13 @@ function AppInner() {
         if (f.type.startsWith('image/')) window.dispatchEvent(new CustomEvent('markup-import-image', { detail: { file: f } }))
         else if (f.type === 'application/pdf') window.dispatchEvent(new CustomEvent('markup-import-pdf', { detail: { file: f } }))
         else if (f.name.endsWith('.json') || f.name.endsWith('.markup.json')) {
-          f.text().then(txt => {
-            try {
-              const parsed = JSON.parse(txt)
-              const doc = parsed.doc ?? parsed
-              if (doc?.pages?.length) {
-                void idbClearDoc()
-                dispatch({ type: 'LOAD_DOC', doc })
-              }
-            } catch { /* invalid file */ }
+          f.text().then(async txt => {
+            const doc = await unpackMarkup(txt)
+            if (doc) {
+              clearStrokeCache()
+              void idbClearDoc()
+              dispatch({ type: 'LOAD_DOC', doc })
+            }
           })
         }
       }
@@ -470,15 +474,13 @@ function AppInner() {
         onChange={e => {
           const f = e.target.files?.[0]
           if (f) {
-            f.text().then(txt => {
-              try {
-                const parsed = JSON.parse(txt)
-                const doc = parsed.doc ?? parsed
-                if (doc?.pages?.length) {
-                  clearStrokeCache()
-                  dispatch({ type: 'LOAD_DOC', doc })
-                }
-              } catch { /* invalid */ }
+            f.text().then(async txt => {
+              const doc = await unpackMarkup(txt)
+              if (doc) {
+                clearStrokeCache()
+                void idbClearDoc()
+                dispatch({ type: 'LOAD_DOC', doc })
+              }
             })
           }
           e.target.value = ''
