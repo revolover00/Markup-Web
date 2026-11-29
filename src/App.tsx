@@ -80,7 +80,11 @@ function AppInner() {
     // debounce 700ms — but continuous change streams (lazy backgrounds
     // materializing one after another) used to reset it forever, so nothing
     // ever saved during preview generation. A max-wait of 1.5s guarantees a
-    // write even while edits keep landing.
+    // write even while edits keep landing. Element changes (strokes, text,
+    // objects — the work you can lose) save in 120ms instead.
+    const elemsChanged = savedDocRef.current
+      ? savedDocRef.current.elems !== state.doc.elems || savedDocRef.current.name !== state.doc.name
+      : true
     const since = Date.now() - lastSaveAtRef.current
     const t = setTimeout(() => {
       const prev = savedDocRef.current
@@ -95,7 +99,7 @@ function AppInner() {
       void idbSaveDoc(state.doc, changedBgs, pdfChanged)
       savedDocRef.current = state.doc
       lastSaveAtRef.current = Date.now()
-    }, since >= 1500 ? 0 : 700)
+    }, elemsChanged ? 120 : (since >= 1500 ? 0 : 700))
     return () => clearTimeout(t)
   }, [state.doc])
 
