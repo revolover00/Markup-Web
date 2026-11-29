@@ -74,32 +74,37 @@ function AppInner() {
   // Backgrounds and the source PDF live under their own keys, so a stroke
   // edit rewrites a few KB of metadata instead of hundreds of MB. Changed
   // backgrounds are detected by object identity against the last saved doc.
+  //
+  // Two independent timers: element changes (the work you can lose) save in
+  // 120ms with their own timer, so the background-preview stream — which
+  // changes the document every few hundred ms — can never starve them
+  // (reset-on-every-change starved saves completely until a max-wait was
+  // introduced; splitting the effects removes the coupling entirely).
   const savedDocRef = useRef<Doc | null>(null)
   const lastSaveAtRef = useRef(0)
+  const doSave = (doc: Doc) => {
+    const prev = savedDocRef.current
+    const changedBgs = new Set<string>()
+    if (prev) {
+      const prevBg = new Map(prev.pages.map(p => [p.id, p.bg]))
+      for (const p of doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
+    } else {
+      for (const p of doc.pages) if (p.bg) changedBgs.add(p.id)
+    }
+    const pdfChanged = (doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
+    void idbSaveDoc(doc, changedBgs, pdfChanged)
+    savedDocRef.current = doc
+    lastSaveAtRef.current = Date.now()
+  }
+  // elements: fast lane
   useEffect(() => {
-    // debounce 700ms — but continuous change streams (lazy backgrounds
-    // materializing one after another) used to reset it forever, so nothing
-    // ever saved during preview generation. A max-wait of 1.5s guarantees a
-    // write even while edits keep landing. Element changes (strokes, text,
-    // objects — the work you can lose) save in 120ms instead.
-    const elemsChanged = savedDocRef.current
-      ? savedDocRef.current.elems !== state.doc.elems || savedDocRef.current.name !== state.doc.name
-      : true
+    const t = setTimeout(() => doSave(state.doc), 120)
+    return () => clearTimeout(t)
+  }, [state.doc.elems, state.doc.name])
+  // backgrounds / source pdf: relaxed lane with a max-wait guarantee
+  useEffect(() => {
     const since = Date.now() - lastSaveAtRef.current
-    const t = setTimeout(() => {
-      const prev = savedDocRef.current
-      const changedBgs = new Set<string>()
-      if (prev) {
-        const prevBg = new Map(prev.pages.map(p => [p.id, p.bg]))
-        for (const p of state.doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
-      } else {
-        for (const p of state.doc.pages) if (p.bg) changedBgs.add(p.id)
-      }
-      const pdfChanged = (state.doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
-      void idbSaveDoc(state.doc, changedBgs, pdfChanged)
-      savedDocRef.current = state.doc
-      lastSaveAtRef.current = Date.now()
-    }, elemsChanged ? 120 : (since >= 1500 ? 0 : 700))
+    const t = setTimeout(() => doSave(state.doc), since >= 1500 ? 0 : 700)
     return () => clearTimeout(t)
   }, [state.doc])
 
