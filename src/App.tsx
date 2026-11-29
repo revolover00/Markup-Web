@@ -342,14 +342,18 @@ function AppInner() {
       }
     }
     const onImportFile = () => fileRef.current?.click()
+    // the removal below must target the SAME reference that was added —
+    // mismatched references accumulated export listeners with every
+    // document change, and exports ran against stale (empty) closures
+    const onExportWrap = (e: Event) => { void onExport(e) }
     window.addEventListener('markup-import-image', onImage)
     window.addEventListener('markup-import-pdf', onPdf)
-    window.addEventListener('markup-export', e => { void onExport(e) })
+    window.addEventListener('markup-export', onExportWrap)
     window.addEventListener('markup-import-file', onImportFile)
     return () => {
       window.removeEventListener('markup-import-image', onImage)
       window.removeEventListener('markup-import-pdf', onPdf)
-      window.removeEventListener('markup-export', onExport as EventListener)
+      window.removeEventListener('markup-export', onExportWrap)
       window.removeEventListener('markup-import-file', onImportFile)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
