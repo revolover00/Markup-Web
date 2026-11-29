@@ -7,7 +7,8 @@ import type {
 import { bbox, dist, pointInPoly, rectsOverlap, strokeHitByLasso, uid } from '../lib/geometry'
 import { recognizeShape } from '../lib/shapes'
 import { canvasBudgetPx, composePage, drawLiveStroke, drawObj } from '../lib/render'
-import { useImages } from '../lib/assets'
+import { bgSrc, useImages } from '../lib/assets'
+import { ensureBg } from '../lib/pdfback'
 import { DotsIcon } from './icons'
 import { ColorPopover } from './ColorPopover'
 import type { ColorTarget } from './ColorPopover'
@@ -89,7 +90,8 @@ export function PageView({ page, active, near }: Props) {
 
   const srcs = useMemo(() => {
     const s: string[] = []
-    if (page.bg) s.push(page.bg)
+    const bgKey = bgSrc(page.bg)
+    if (bgKey) s.push(bgKey)
     for (const e of elems) {
       if (e.kind === 'image' || e.kind === 'signature') s.push((e as SignatureObj).src)
     }
@@ -106,6 +108,8 @@ export function PageView({ page, active, near }: Props) {
   useEffect(() => {
     const canvas = composeRef.current
     if (!canvas) return
+    // lazily-backed PDF page: request its background as soon as it mounts
+    if (!page.bg && page.pdfPage != null) ensureBg(page, dispatch)
     if (gesturingRef.current) {
       // mid-pinch: stretch the existing bitmap (cheap), real recompose on end
       canvas.style.width = `${page.w * zoom}px`

@@ -123,7 +123,8 @@ export function PagesRail({ open }: { open: boolean }) {
 
 import { useEffect, useMemo } from 'react'
 import { composePage } from '../lib/render'
-import { loadImage } from '../lib/assets'
+import { bgSrc, loadImage } from '../lib/assets'
+import { renderThumb } from '../lib/pdfback'
 import type { Elem, Page } from '../types'
 
 // Thumbnails compose one per frame through this queue: opening the rail on a
@@ -149,7 +150,7 @@ function ThumbCanvas({ page }: { page: Page }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const { state } = useStore()
   const elems = useMemo(() => state.doc.elems.filter(e => e.page === page.id), [state.doc.elems, page.id]) as Elem[]
-  const srcs = useMemo(() => [page.bg, ...elems.filter(e => e.kind === 'image' || e.kind === 'signature').map(e => (e as { src: string }).src)].filter(Boolean) as string[], [page.bg, elems])
+  const srcs = useMemo(() => [bgSrc(page.bg), ...elems.filter(e => e.kind === 'image' || e.kind === 'signature').map(e => (e as { src: string }).src)].filter(Boolean) as string[], [page.bg, elems])
 
   useEffect(() => {
     let alive = false
@@ -162,6 +163,8 @@ function ThumbCanvas({ page }: { page: Page }) {
     scheduleThumb(async () => {
       const c = ref.current
       if (!alive || !c) return
+      // lazily-backed PDF page: render the thumbnail straight from the source
+      if (!page.bg && page.pdfPage != null && (await renderThumb(page.pdfPage, c, 150))) return
       const pairs = await Promise.all(srcs.map(async s => [s, await loadImage(s)] as const))
       if (!alive || !ref.current) return
       const images = new Map<string, HTMLImageElement>()

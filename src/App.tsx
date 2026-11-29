@@ -8,6 +8,7 @@ import { Palette } from './components/Palette'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
 import { savePrefs } from './lib/storage'
 import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
+import { setPdfSource, ensureBgNow } from './lib/pdfback'
 import { bgSrc, loadImage } from './lib/assets'
 import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
 
@@ -38,6 +39,11 @@ function AppInner() {
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // ── hand the source PDF to the lazy renderer whenever the document owns one ──
+  useEffect(() => {
+    setPdfSource(state.doc.pdfSrc ?? null, a => dispatch(a))
+  }, [state.doc.pdfSrc, dispatch])
 
   // ── autosave (IndexedDB, split-key) + prefs ──
   // Backgrounds and the source PDF live under their own keys, so a stroke
@@ -196,67 +202,67 @@ function AppInner() {
   }
 
   async function importPdf(file: File) {
-    // Streaming import: page-by-page with progress + cancel + memory caps so
-    // even 100+ MB PDFs never freeze or crash the tab.
+    // Lazy import: read page dimensions only (metadata pass — seconds, not
+    // minutes), keep the original file once as a disk-backed Blob, and let
+    // pdfback.ts rasterize pages on visibility. A 300MB scan contributes
+    // zero page bitmaps to the JS heap at import time.
     cancelImportRef.current = false
     setImportProgress({ done: 0, total: 0, label: file.name })
     try {
+      const CHUNK = 262144
       const pdfjsLib = await import('pdfjs-dist')
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
       pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
-      const buf = await file.arrayBuffer()
-      const pdf = await pdfjsLib.getDocument({ data: buf }).promise
+      // range transport — the file is read in slices, never whole
+      const transport = new pdfjsLib.PDFDataRangeTransport(
+        file.size,
+        new Uint8Array(await file.slice(0, CHUNK).arrayBuffer()),
+        false,
+      )
+      transport.requestDataRange = async (begin: number, end: number) => {
+        transport.onDataRange(begin, new Uint8Array(await file.slice(begin, end).arrayBuffer()))
+      }
+      const pdf = await pdfjsLib.getDocument({
+        data: transport as unknown as ArrayBuffer,
+        rangeChunkSize: CHUNK,
+        disableAutoFetch: true,
+        disableStream: true,
+      }).promise
       const total = pdf.numPages
       setImportProgress({ done: 0, total, label: file.name })
-      const MAX_PIXELS = 5_500_000 // per page render cap (~2600×2100)
       let batch: Page[] = []
       let firstId = ''
       // opening a file onto an untouched document replaces it (Markup on
-      // iPad starts a fresh document) — no stray blank page ahead of the PDF
-      let startFresh = state.doc.pages.length <= 1 && state.doc.elems.length === 0
+      // iPad starts a fresh document) and takes ownership of the source PDF;
+      // appending into a document with content falls back to eager rendering
+      const startFresh = state.doc.pages.length <= 1 && state.doc.elems.length === 0
+      let freshDoc: Doc | null = startFresh
+        ? { ...state.doc, name: file.name.replace(/\.pdf$/i, ''), pages: [], elems: [], pdfSrc: file }
+        : null
       for (let i = 1; i <= total; i++) {
         if (cancelImportRef.current) break
         const pg = await pdf.getPage(i)
         const base = pg.getViewport({ scale: 1 })
         const fit = A4.w / base.width
-        let vp = pg.getViewport({ scale: fit * 1.5 })
-        const px = vp.width * vp.height
-        if (px > MAX_PIXELS) vp = pg.getViewport({ scale: (fit * 1.5) * Math.sqrt(MAX_PIXELS / px) })
-        const c = document.createElement('canvas')
-        c.width = Math.round(vp.width)
-        c.height = Math.round(vp.height)
-        const ctx = c.getContext('2d')!
-        ctx.fillStyle = '#ffffff'
-        ctx.fillRect(0, 0, c.width, c.height)
-        await pg.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise
         const page = newPage(Math.round(base.width * fit), Math.round(base.height * fit))
-        // adaptive JPEG quality keeps huge scans light
-        const q = c.width * c.height > 4_000_000 ? 0.8 : 0.86
-        page.bg = c.toDataURL('image/jpeg', q)
-        c.width = c.height = 0 // free the canvas immediately
+        page.pdfPage = i - 1
+        pg.cleanup()
         if (!firstId) firstId = page.id
         batch.push(page)
-        if (batch.length === 6) {
-          if (startFresh) {
-            dispatch({ type: 'LOAD_DOC', doc: { ...state.doc, name: file.name.replace(/\.pdf$/i, ''), pages: batch, elems: [] } })
-            startFresh = false
-          } else {
-            dispatch({ type: 'IMPORT_PAGES', pages: batch })
-          }
+        if (batch.length >= 24) {
+          if (freshDoc) { freshDoc = { ...freshDoc, pages: [...freshDoc.pages, ...batch] }; dispatch({ type: 'LOAD_DOC', doc: { ...freshDoc } }) }
+          else dispatch({ type: 'IMPORT_PAGES', pages: batch })
           batch = []
         }
         setImportProgress({ done: i, total, label: file.name })
-        await new Promise(r => setTimeout(r, i % 3 === 0 ? 24 : 0)) // yield to UI
+        await new Promise(r => setTimeout(r, 0)) // yield to the UI
       }
       if (batch.length) {
-        if (startFresh) {
-          dispatch({ type: 'LOAD_DOC', doc: { ...state.doc, name: file.name.replace(/\.pdf$/i, ''), pages: batch, elems: [] } })
-          startFresh = false
-        } else {
-          dispatch({ type: 'IMPORT_PAGES', pages: batch })
-        }
+        if (freshDoc) { freshDoc = { ...freshDoc, pages: [...freshDoc.pages, ...batch] }; dispatch({ type: 'LOAD_DOC', doc: { ...freshDoc } }) }
+        else dispatch({ type: 'IMPORT_PAGES', pages: batch })
       }
+      void pdf.cleanup?.()
       const target = firstId
       if (target && !cancelImportRef.current) {
         setTimeout(() => document.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ behavior: 'smooth' }), 150)
@@ -268,6 +274,7 @@ function AppInner() {
       cancelImportRef.current = false
     }
   }
+
 
   // ── import/export events ──
   useEffect(() => {
@@ -281,13 +288,29 @@ function AppInner() {
     }
     const onExport = async (ev: Event) => {
       const kind = (ev as CustomEvent<{ kind: string }>).detail.kind
-      const images = await ensureImages(state.doc.pages)
+      // lazily-rendered PDF pages: materialize backgrounds before export
+      // (kept in a local map — state updates from dispatch land on the next tick)
+      const lazy = state.doc.pages.filter(p => !p.bg && p.pdfPage != null)
+      const materialized = new Map<string, Blob>()
+      for (let idx = 0; idx < lazy.length; idx++) {
+        const p = lazy[idx]
+        const blob = await ensureBgNow(p)
+        if (blob) {
+          materialized.set(p.id, blob)
+          dispatch({ type: 'SET_PAGE_BG', pageId: p.id, bg: blob, materialize: true })
+        }
+        setImportProgress({ done: idx + 1, total: lazy.length, label: 'Rendering pages' })
+      }
+      const docForExport = materialized.size
+        ? { ...state.doc, pages: state.doc.pages.map(p => (materialized.has(p.id) ? { ...p, bg: materialized.get(p.id) } : p)) }
+        : state.doc
+      const images = await ensureImages(docForExport.pages)
       if (kind === 'png') {
-        const page = state.doc.pages.find(p => p.id === state.currentPageId) ?? state.doc.pages[0]
+        const page = docForExport.pages.find(p => p.id === state.currentPageId) ?? docForExport.pages[0]
         downloadDataUrl(exportPageDataURL(page, state.doc.elems, images, 2), `${state.doc.name || 'markup'}-${page.id}.png`)
       } else if (kind === 'pdf') {
-        setImportProgress({ done: 0, total: state.doc.pages.length, label: 'Building PDF' })
-        const blob = await buildPdf(state.doc, images, (done, total) => setImportProgress({ done, total, label: 'Building PDF' }))
+        setImportProgress({ done: 0, total: docForExport.pages.length, label: 'Building PDF' })
+        const blob = await buildPdf(docForExport, images, (done, total) => setImportProgress({ done, total, label: 'Building PDF' }))
         downloadBlob(blob, `${state.doc.name || 'markup'}.pdf`)
         setImportProgress(null)
       } else if (kind === 'markup') {
