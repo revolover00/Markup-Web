@@ -39,12 +39,20 @@ function waitImportIdle(): Promise<void> {
 interface Job { run: () => Promise<void>; priority: number; pageId: string; kind: 'preview' | 'full'; resolve?: () => void }
 const jobs: Job[] = []
 let pumping = false
+let scrollBusy = false
+
+/** While the user is actively scrolling only urgent (current-page) work runs;
+ * sharp renders and background previews resume once scrolling settles. */
+export function setScrollBusy(v: boolean) { scrollBusy = v }
+
 function pump() {
   if (pumping) return
   pumping = true
   const step = () => {
-    const job = jobs.shift()
+    const job = jobs[0]
     if (!job) { pumping = false; return }
+    if (scrollBusy && job.priority >= 1) { setTimeout(step, 150); return } // wait for scroll to settle
+    jobs.shift()
     job.run().finally(() => { job.resolve?.(); setTimeout(step, 0) }) // breathe between renders
   }
   setTimeout(step, 0)
@@ -116,19 +124,36 @@ export function setPdfSource(blob: Blob | null, d: Dispatch | null) {
   srcBlob = blob
   jobs.length = 0
   fullPending.clear()
+  bgFullSet.clear()
+  urgentRunning.clear()
   const old = pdfDoc
   pdfDoc = null
   opening = null
   if (old?.destroy) old.destroy().catch(() => { /* ignore */ })
 }
 
+/**
+ * Take over the import's already-open document handle: the metadata pass
+ * warmed the file in its own worker, so rendering can start instantly
+ * instead of paying a second cold open of the same (possibly 300MB) file.
+ * The worker is NOT destroyed in this path — pdfback owns it now.
+ */
+export function adoptDoc(doc: any, blob: Blob, d: Dispatch | null) {
+  setPdfSource(blob, d)
+  srcBlob = blob
+  pdfDoc = doc
+  opening = null
+}
+
 // ── rasterization ───────────────────────────────────────────────────────────
-const PREVIEW_CAP = 420_000 // ≈560×750 — renders in ~50ms, ~25KB as JPEG
+const PREVIEW_CAP = 700_000 // ≈700×990 — renders in ~100ms, still instant
 const FULL_CAP = 5_500_000
 
 let renderCount = 0
+let currentTask: { cancel: () => void } | null = null
 
 async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise<Blob | null> {
+  await waitImportIdle() // never paint against a running import's worker
   const doc = await ensureDoc()
   if (!doc) return null
   let c: HTMLCanvasElement | null = null
@@ -145,7 +170,24 @@ async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise
     const ctx = c.getContext('2d')!
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, c.width, c.height)
-    await pg.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise
+    // a dead worker can leave render() pending forever — one hung render
+    // must not freeze the whole queue, so every paint races a watchdog and
+    // a timeout resets the document handle for a fresh open
+    const task = pg.render({ canvasContext: ctx, canvas: c, viewport: vp })
+    currentTask = task
+    const result = await Promise.race([
+      task.promise.then(() => 'ok' as const),
+      new Promise<'timeout'>(res => setTimeout(() => res('timeout'), 20000)),
+    ])
+    currentTask = null
+    if (result === 'timeout') {
+      console.error('pdfback: render timed out — resetting document handle')
+      const old = pdfDoc
+      pdfDoc = null
+      opening = null
+      if (old?.destroy) old.destroy().catch(() => { /* ignore */ })
+      return null
+    }
     const quality = cap <= PREVIEW_CAP ? Math.min(q, 0.62) : q
     const blob = await new Promise<Blob | null>(res => c!.toBlob(res, 'image/jpeg', quality))
     pg.cleanup()
@@ -153,9 +195,11 @@ async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise
     if (++renderCount % 12 === 0) { try { await doc.cleanup?.() } catch { /* busy */ } }
     return blob
   } catch (err) {
-    console.error('pdfback: render failed', err)
+    // cancellation (RenderingCancelledException) is normal preemption — stay quiet
+    if ((err as { name?: string })?.name !== 'RenderingCancelledException') console.error('pdfback: render failed', err)
     return null
   } finally {
+    currentTask = null
     if (c) c.width = c.height = 0
   }
 }
@@ -169,11 +213,27 @@ async function renderAndStore(page: Page, cap: number, q: number, full: boolean)
 
 // ── public render requests ──────────────────────────────────────────────────
 
-/** Instant low-res preview for a mounted page (never white). */
-export function ensureBg(page: Page, d: Dispatch) {
+/** Instant low-res preview for a mounted page (never white). The page the
+ * user is actually looking at jumps the entire queue. */
+const bgFullSet = new Set<string>()
+
+const urgentRunning = new Set<string>()
+
+export function ensureBg(page: Page, d: Dispatch, urgent = false) {
   dispatch = d
   if (page.bg || page.pdfPage == null || !srcBlob) return
-  schedule({ kind: 'preview', pageId: page.id, priority: 1, run: async () => { await renderAndStore(page, PREVIEW_CAP, 0.62, false) } })
+  if (urgent && urgentRunning.size < 2) {
+    // the page the user is looking at renders immediately, in parallel —
+    // preempt any in-flight render so it never waits behind one
+    try { currentTask?.cancel() } catch { /* already done */ }
+    urgentRunning.add(page.id)
+    ;(async () => {
+      try { await renderAndStore(page, PREVIEW_CAP, 0.62, false) }
+      finally { urgentRunning.delete(page.id) }
+    })()
+    return
+  }
+  schedule({ kind: 'preview', pageId: page.id, priority: urgent ? -1 : 0, run: async () => { await renderAndStore(page, PREVIEW_CAP, 0.62, false) } })
 }
 
 /** Awaited low-res preview for the background generation loop. */
@@ -181,20 +241,25 @@ export async function ensurePreview(page: Page, d: Dispatch, priority = 5): Prom
   dispatch = d
   if (page.bg || page.pdfPage == null || !srcBlob) return
   return new Promise(resolve => {
-    schedule({ kind: 'preview', pageId: page.id, priority, run: async () => { await renderAndStore(page, PREVIEW_CAP, 0.62, false); resolve() } })
+    schedule({ kind: 'preview', pageId: page.id, priority, run: async () => {
+    // a full render may have landed while this job waited — never downgrade
+    if (!bgFullSet.has(page.id)) await renderAndStore(page, PREVIEW_CAP, 0.62, false)
+    resolve()
+  } })
   })
 }
 
 const fullPending = new Set<string>()
 
 /** Sharp render for a page that stays on screen (promoted ahead of the queue). */
-export function ensureFull(page: Page, d: Dispatch) {
+export function ensureFull(page: Page, d: Dispatch, urgent = false) {
   dispatch = d
   if (page.pdfPage == null || !srcBlob || page.bgFull || fullPending.has(page.id)) return
   fullPending.add(page.id)
-  schedule({ kind: 'full', pageId: page.id, priority: 0, run: async () => {
+  schedule({ kind: 'full', pageId: page.id, priority: urgent ? 1.5 : 2, run: async () => {
     fullPending.delete(page.id)
-    await renderAndStore(page, FULL_CAP, 0.86, true)
+    const blob = await renderAndStore(page, FULL_CAP, 0.86, true)
+    if (blob) bgFullSet.add(page.id)
   } })
 }
 
@@ -208,7 +273,9 @@ export function cancelFull(pageId: string) {
 export async function ensureBgNow(page: Page): Promise<Blob | null> {
   if (page.bg && typeof page.bg !== 'string' && page.bgFull) return page.bg
   if (page.pdfPage == null || !srcBlob) return null
-  return renderBlob(page.pdfPage, FULL_CAP, 0.86)
+  const blob = await renderBlob(page.pdfPage, FULL_CAP, 0.86)
+  if (blob) bgFullSet.add(page.id)
+  return blob
 }
 
 /** Small direct render for thumbnails — no Blob, no store write. */

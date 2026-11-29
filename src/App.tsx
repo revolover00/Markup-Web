@@ -8,7 +8,7 @@ import { Palette } from './components/Palette'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
 import { savePrefs } from './lib/storage'
 import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
-import { setPdfSource, ensureBgNow, ensurePreview, setImportActive } from './lib/pdfback'
+import { setPdfSource, adoptDoc, ensureBgNow, ensurePreview, setImportActive, setScrollBusy } from './lib/pdfback'
 import { packMarkup, unpackMarkup } from './lib/markupfile'
 import { bgSrc, loadImage } from './lib/assets'
 import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
@@ -61,7 +61,10 @@ function AppInner() {
         if (previewTokenRef.current !== token) return
         const cur = docRef.current.pages.find(x => x.id === lazy[i].id)
         if (!cur || cur.bg) continue
-        await ensurePreview(cur, a => dispatch(a))
+        await Promise.race([
+          ensurePreview(cur, a => dispatch(a), 4),
+          new Promise(r => setTimeout(r, 10000)),
+        ])
         if (i % 25 === 24) await new Promise(r => setTimeout(r, 120)) // breathe
       }
     })()
@@ -108,22 +111,20 @@ function AppInner() {
   useEffect(() => {
     const wraps = Array.from(document.querySelectorAll('.page-wrap')) as HTMLElement[]
     if (!wraps.length) return
-    const near = new Set<string>()
     const io = new IntersectionObserver(
       entries => {
-        for (const en of entries) {
-          const id = (en.target as HTMLElement).dataset.page
-          if (!id) continue
-          if (en.isIntersecting) near.add(id)
-        }
+        // ids come ONLY from this entries batch — an accumulating closure Set
+        // here re-added every page that had ever intersected, so the mounted
+        // set (and its canvases) grew without bound and crashed 4GB devices
         setNearIds(prev => {
           let changed = false
           const next = new Set(prev)
-          for (const id of near) if (!next.has(id)) { next.add(id); changed = true }
           for (const en of entries) {
             const id = (en.target as HTMLElement).dataset.page
-            if (id && !en.isIntersecting && next.has(id)) {
-              // only unmount when fully outside the enlarged margin
+            if (!id) continue
+            if (en.isIntersecting) {
+              if (!next.has(id)) { next.add(id); changed = true }
+            } else if (next.has(id)) {
               const r = (en.target as HTMLElement).getBoundingClientRect()
               const vh = window.innerHeight
               if (r.bottom < -vh * 0.75 || r.top > vh * 1.75) { next.delete(id); changed = true }
@@ -162,12 +163,20 @@ function AppInner() {
       }
       if (bestId && bestId !== state.currentPageId) dispatch({ type: 'SET_CURRENT_PAGE', id: bestId })
     }
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update) }
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update)
+      setScrollBusy(true)
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => setScrollBusy(false), 400)
+    }
     vp.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('resize', onScroll)
     update()
     return () => {
       if (raf) cancelAnimationFrame(raf)
+      if (idleTimer) clearTimeout(idleTimer)
+      setScrollBusy(false)
       vp.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', onScroll)
     }
@@ -311,6 +320,12 @@ function AppInner() {
         else dispatch({ type: 'IMPORT_PAGES', pages: batch })
       }
       void pdf.cleanup?.()
+      // lazily-adopted document: hand the warmed worker to pdfback so page
+      // rendering starts instantly (no second cold open of the same file)
+      if (!eager && !cancelImportRef.current) {
+        adoptDoc(pdf, file, a => dispatch(a))
+        loadingTask = null // ownership transferred — do not destroy it
+      }
       const target = firstId
       if (target && !cancelImportRef.current) {
         setTimeout(() => document.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ behavior: 'smooth' }), 150)

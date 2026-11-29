@@ -105,17 +105,22 @@ export function PageView({ page, active, near }: Props) {
   const overlayScaleRef = useRef(zoom * dpr)
 
   // ── lazy pages: instant low-res preview, then a sharp render once the page
-  // proves it is actually being looked at (380ms mounted) ──
+  // proves it is actually being looked at (380ms mounted). Only near pages
+  // participate — every PageView stays mounted (virtualization is internal),
+  // so unguarded effects here would queue renders for the whole document.
   useEffect(() => {
-    if (page.pdfPage == null || page.bg) return
-    ensureBg(page, dispatch)
-  }, [page.id, page.pdfPage, page.bg, dispatch])
+    if (!near || page.pdfPage == null || page.bg) return
+    ensureBg(page, dispatch, active)
+  }, [near, active, page.id, page.pdfPage, page.bg, dispatch])
   useEffect(() => {
-    if (page.pdfPage == null || (page.bg && page.bgFull)) return
-    const t = setTimeout(() => ensureFull(page, dispatch), 380)
+    if (!near || page.pdfPage == null || (page.bg && page.bgFull)) return
+    const t = setTimeout(() => ensureFull(page, dispatch, active), 380)
     return () => clearTimeout(t)
-  }, [page.id, page.pdfPage, page.bg, page.bgFull, dispatch])
-  useEffect(() => () => cancelFull(page.id), [page.id])
+  }, [near, active, page.id, page.pdfPage, page.bg, page.bgFull, dispatch])
+  useEffect(() => {
+    if (!near) cancelFull(page.id)
+    return () => cancelFull(page.id)
+  }, [near, page.id])
 
   // ── compose page bitmap + size canvases ──
   useEffect(() => {
