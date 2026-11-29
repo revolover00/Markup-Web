@@ -562,6 +562,22 @@ export function exportPageDataURL(page: Page, elems: Elem[], images: Map<string,
   return url
 }
 
+/** Compose one page to an encoded Blob (JPEG for PDF pages — a PNG data
+ * URL of a 2× A4 page is a 5-15MB string, and a 60-page export held
+ * hundreds of MB of them, crashing memory-constrained renderers). */
+export async function exportPageBlob(
+  page: Page,
+  elems: Elem[],
+  images: Map<string, HTMLImageElement>,
+  scale = 2,
+): Promise<Blob | null> {
+  const c = document.createElement('canvas')
+  composePage(c, page, elems, { scale, images })
+  const blob = await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', 0.92))
+  c.width = c.height = 0 // release immediately
+  return blob
+}
+
 export function downloadDataUrl(dataUrl: string, filename: string) {
   const a = document.createElement('a')
   a.href = dataUrl
@@ -578,10 +594,12 @@ export async function buildPdf(
   const pdf = await PDFDocument.create()
   let i = 0
   for (const page of doc.pages) {
-    const dataUrl = exportPageDataURL(page, doc.elems, images, 2)
-    const png = await pdf.embedPng(dataUrl)
+    const blob = await exportPageBlob(page, doc.elems, images, 2)
+    if (!blob) continue
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const jpg = await pdf.embedJpg(bytes)
     const p = pdf.addPage([page.w / 2, page.h / 2])
-    p.drawImage(png, { x: 0, y: 0, width: page.w / 2, height: page.h / 2 })
+    p.drawImage(jpg, { x: 0, y: 0, width: page.w / 2, height: page.h / 2 })
     i++
     onProgress?.(i, doc.pages.length)
     await new Promise(r => setTimeout(r, 0)) // keep the UI responsive
