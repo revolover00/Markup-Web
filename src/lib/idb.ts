@@ -88,8 +88,10 @@ export async function idbSaveDoc(
       })
     }
     db.close()
-  } catch {
-    // storage unavailable (private mode etc.) — session-only, keep working
+  } catch (err) {
+    // storage unavailable (private mode etc.) — session-only, keep working,
+    // but a silent catch here once hid real quota failures for minutes
+    console.error('idb: save failed', err)
   }
 }
 

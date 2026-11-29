@@ -133,6 +133,7 @@ export function ensureBg(page: Page, d: Dispatch) {
     pending.delete(page.id)
     const blob = await renderBlob(page.pdfPage!)
     if (blob) dispatch?.({ type: 'SET_PAGE_BG', pageId: page.id, bg: blob, materialize: true })
+    else console.error('pdfback: no blob for page', page.pdfPage)
   })
   pump()
 }
