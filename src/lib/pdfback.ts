@@ -150,6 +150,7 @@ const PREVIEW_CAP = 700_000 // ≈700×990 — renders in ~100ms, still instant
 const FULL_CAP = 5_500_000
 
 let renderCount = 0
+let activeRenders = 0
 let currentTask: { cancel: () => void } | null = null
 
 async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise<Blob | null> {
@@ -173,6 +174,7 @@ async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise
     // a dead worker can leave render() pending forever — one hung render
     // must not freeze the whole queue, so every paint races a watchdog and
     // a timeout resets the document handle for a fresh open
+    activeRenders++
     const task = pg.render({ canvasContext: ctx, canvas: c, viewport: vp })
     currentTask = task
     const result = await Promise.race([
@@ -180,6 +182,7 @@ async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise
       new Promise<'timeout'>(res => setTimeout(() => res('timeout'), 20000)),
     ])
     currentTask = null
+    activeRenders--
     if (result === 'timeout') {
       console.error('pdfback: render timed out — resetting document handle')
       const old = pdfDoc
@@ -191,8 +194,9 @@ async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise
     const quality = cap <= PREVIEW_CAP ? Math.min(q, 0.62) : q
     const blob = await new Promise<Blob | null>(res => c!.toBlob(res, 'image/jpeg', quality))
     pg.cleanup()
-    // periodically free the worker's page/image caches on long documents
-    if (++renderCount % 12 === 0) { try { await doc.cleanup?.() } catch { /* busy */ } }
+    // periodically free the worker's page/image caches on long documents —
+    // only when nothing is rendering, cleanup refuses mid-render
+    if (++renderCount % 12 === 0 && activeRenders === 0) { try { await doc.cleanup?.() } catch { /* busy */ } }
     return blob
   } catch (err) {
     // cancellation (RenderingCancelledException) is normal preemption — stay quiet
