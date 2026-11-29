@@ -17,16 +17,25 @@ const DOC_KEY = 'doc-v1'
 const PDF_KEY = 'pdf-v1'
 const BG_PREFIX = 'bg:'
 
+// One persistent connection for the whole session. The pagehide flush has
+// to start its transaction within the unload handler's own task — reopening
+// the database through async events there gets frozen mid-navigation and
+// the save silently dies.
+let dbPromise: Promise<IDBDatabase> | null = null
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1)
-    req.onupgradeneeded = () => {
-      const db = req.result
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
-    }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+  }
+  return dbPromise
 }
 
 function reqAs<T>(req: IDBRequest): Promise<T> {
@@ -87,7 +96,6 @@ export async function idbSaveDoc(
         tx.onerror = () => reject(tx.error)
       })
     }
-    db.close()
   } catch (err) {
     // storage unavailable (private mode etc.) — session-only, keep working,
     // but a silent catch here once hid real quota failures for minutes
@@ -100,7 +108,7 @@ export async function idbLoadDoc(): Promise<SavedDocMeta | null> {
     const db = await openDB()
     const store = db.transaction(STORE, 'readonly').objectStore(STORE)
     const meta = await reqAs<SavedDocMeta | undefined>(store.get(DOC_KEY))
-    if (!meta) { db.close(); return null }
+    if (!meta) return null
     const pdfBlob = await reqAs<Blob | undefined>(store.get(PDF_KEY))
     const keys = (await reqAs<IDBValidKey[]>(store.getAllKeys())) as string[]
     const bgs = new Map<string, unknown>()
@@ -110,7 +118,6 @@ export async function idbLoadDoc(): Promise<SavedDocMeta | null> {
         bgs.set(k.slice(BG_PREFIX.length), v)
       }
     }
-    db.close()
     return {
       ...meta,
       pdfSrc: pdfBlob ?? undefined,
@@ -130,6 +137,5 @@ export async function idbClearDoc(): Promise<void> {
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
     })
-    db.close()
   } catch { /* ignore */ }
 }
