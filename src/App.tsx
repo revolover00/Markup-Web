@@ -228,7 +228,7 @@ function AppInner() {
         transport.onDataRange(begin, new Uint8Array(await file.slice(begin, end).arrayBuffer()))
       }
       const pdf = await pdfjsLib.getDocument({
-        data: transport as unknown as ArrayBuffer,
+        range: transport,
         rangeChunkSize: CHUNK,
         disableAutoFetch: true,
         disableStream: true,

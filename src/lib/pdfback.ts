@@ -56,7 +56,7 @@ async function openDoc(): Promise<any> {
       transport.onDataRange(begin, chunk)
     }
     const doc = await pdfjsLib.getDocument({
-      data: transport as unknown as ArrayBuffer,
+      range: transport,
       rangeChunkSize: CHUNK,
       disableAutoFetch: true,
       disableStream: true,
