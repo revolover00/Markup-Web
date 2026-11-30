@@ -1,7 +1,7 @@
 // UI glyph icons + the tool illustrations (drawn like the iPadOS 26 palette,
 // where every instrument is rendered as a little real-life pen/eraser/ruler).
 
-import type { ToolId } from '../types'
+import type { ToolId, ShapeKind } from '../types'
 
 interface IconProps {
   size?: number
@@ -44,6 +44,33 @@ export const XIcon = ({ size, className }: IconProps) => (
   </svg>
 )
 
+export const LinkIcon = ({ size, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    <path d="M10.5 13.5a4.5 4.5 0 0 0 6.36 0l3.18-3.18a4.5 4.5 0 1 0-6.36-6.36l-1.6 1.6" />
+    <path d="M13.5 10.5a4.5 4.5 0 0 0-6.36 0L3.96 13.68a4.5 4.5 0 1 0 6.36 6.36l1.6-1.6" />
+  </svg>
+)
+
+export const SunIcon = ({ size, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    <circle cx="12" cy="12" r="4.2" />
+    <path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M4.8 4.8l1.8 1.8M17.4 17.4l1.8 1.8M19.2 4.8l-1.8 1.8M6.6 17.4l-1.8 1.8" />
+  </svg>
+)
+
+export const MoonIcon = ({ size, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    <path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 1 0 10.6 10.6z" />
+  </svg>
+)
+
+export const AutoThemeIcon = ({ size, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" opacity="0.55" />
+  </svg>
+)
+
 export const EyedropperIcon = ({ size, className }: IconProps) => (
   <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="m14 5 5 5" />
@@ -55,6 +82,34 @@ export const EyedropperIcon = ({ size, className }: IconProps) => (
 export const CheckIcon = ({ size, className }: IconProps) => (
   <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="m4.5 12.5 5 5L20 7" />
+  </svg>
+)
+
+// ── Files library glyphs ──
+export const FolderIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 7.2C3 6 4 5 5.2 5h4.1c.7 0 1.3.3 1.8.8L12.4 8H19c1.2 0 2 .9 2 2.1v8.2c0 1.4-1 2.7-2.4 2.7H5.4C4 21 3 19.9 3 18.5V7.2z" />
+  </svg>
+)
+
+export const DocPageIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 3.5h8.5L19 8v12.5c0 .8-.7 1.5-1.5 1.5h-11C5.7 22 5 21.3 5 20.5v-16C5 3.7 5.7 3 6.5 3z" transform="translate(0 .5)" />
+    <path d="M13.8 3.8V8.6H18.6" />
+    <path d="M8.5 13h7M8.5 16.5h7M8.5 9.5h2" />
+  </svg>
+)
+
+export const TouchIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 11.5V6.2a1.6 1.6 0 0 1 3.2 0v4.6l4.9.9c1.1.3 1.8 1.4 1.5 2.5l-1.3 4.6a2.4 2.4 0 0 1-2.3 1.9h-4.5a2.4 2.4 0 0 1-1.9-.9l-2.9-3.6a1.5 1.5 0 0 1 2.1-2.1l1.3 1.2" />
+  </svg>
+)
+
+export const PenTipIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 3 8.5 10 12 15l3.5-5L12 3z" />
+    <path d="M12 15v6" />
   </svg>
 )
 
@@ -153,165 +208,265 @@ export const ShapeIcon = ({ size, className }: IconProps) => (
 )
 
 // ── Tool illustrations ───────────────────────────────────────────────────────
-
-// ── Tool illustrations ───────────────────────────────────────────────────────
-// Match the iPadOS 26 palette: real instruments standing nib-UP inside the
-// capsule, white bodies with metal details, bottoms flush with the tray edge.
+// Instruments standing nib-UP in the capsule, matching the iPadOS 26 Markup
+// palette: white/silver barrels with black, steel or colour accents, bottoms
+// flush with the tray edge. Drawn with layered gradients + specular highlights
+// so they read as real instruments, not flat icons.
 
 function Defs() {
   return (
     <defs>
       <linearGradient id="m26" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#9fa0a6" />
-        <stop offset="0.45" stopColor="#e9eaee" />
-        <stop offset="1" stopColor="#96979d" />
+        <stop offset="0" stopColor="#8f9096" />
+        <stop offset="0.18" stopColor="#c9cacf" />
+        <stop offset="0.45" stopColor="#f4f4f6" />
+        <stop offset="0.72" stopColor="#b9bac0" />
+        <stop offset="1" stopColor="#84858c" />
       </linearGradient>
       <linearGradient id="body26" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#e7e8ec" />
-        <stop offset="0.35" stopColor="#ffffff" />
-        <stop offset="1" stopColor="#dbdde2" />
+        <stop offset="0" stopColor="#c8c9cf" />
+        <stop offset="0.14" stopColor="#eef0f3" />
+        <stop offset="0.38" stopColor="#ffffff" />
+        <stop offset="0.62" stopColor="#f6f7f9" />
+        <stop offset="0.86" stopColor="#d4d5db" />
+        <stop offset="1" stopColor="#a9aab2" />
+      </linearGradient>
+      <linearGradient id="ink26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#050507" />
+        <stop offset="0.35" stopColor="#3f4046" />
+        <stop offset="0.55" stopColor="#6d6e75" />
+        <stop offset="0.8" stopColor="#2b2b31" />
+        <stop offset="1" stopColor="#050507" />
+      </linearGradient>
+      <linearGradient id="nib26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#6f7078" />
+        <stop offset="0.3" stopColor="#e3e4e8" />
+        <stop offset="0.5" stopColor="#fbfbfd" />
+        <stop offset="0.72" stopColor="#c7c8ce" />
+        <stop offset="1" stopColor="#5e5f66" />
       </linearGradient>
       <linearGradient id="reed26" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#8a5a33" />
-        <stop offset="0.5" stopColor="#c09055" />
-        <stop offset="1" stopColor="#7a4e2b" />
+        <stop offset="0" stopColor="#472b14" />
+        <stop offset="0.3" stopColor="#7d5230" />
+        <stop offset="0.52" stopColor="#a97a4e" />
+        <stop offset="0.72" stopColor="#6d4530" />
+        <stop offset="1" stopColor="#3a2410" />
       </linearGradient>
-      <pattern id="pencilstripes" width="5" height="5" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
-        <rect width="5" height="5" fill="#f2f3f5" />
-        <rect width="2.2" height="5" fill="#aeb2ba" />
+      <linearGradient id="wood26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#c8a06b" />
+        <stop offset="0.4" stopColor="#e6c896" />
+        <stop offset="0.65" stopColor="#d8b982" />
+        <stop offset="1" stopColor="#a8845a" />
+      </linearGradient>
+      <linearGradient id="wax26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#b9bcc2" />
+        <stop offset="0.4" stopColor="#f2f3f6" />
+        <stop offset="0.6" stopColor="#dcdde2" />
+        <stop offset="1" stopColor="#a2a5ac" />
+      </linearGradient>
+      <linearGradient id="yellow26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#d99a12" />
+        <stop offset="0.35" stopColor="#ffd94a" />
+        <stop offset="0.55" stopColor="#ffef8a" />
+        <stop offset="0.78" stopColor="#f5c83c" />
+        <stop offset="1" stopColor="#c78a0c" />
+      </linearGradient>
+      <linearGradient id="coral26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#d56a5d" />
+        <stop offset="0.4" stopColor="#ffab98" />
+        <stop offset="0.6" stopColor="#ffa08e" />
+        <stop offset="1" stopColor="#c85d50" />
+      </linearGradient>
+      <linearGradient id="redwax26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#b03a32" />
+        <stop offset="0.4" stopColor="#e2574c" />
+        <stop offset="0.6" stopColor="#ef7368" />
+        <stop offset="1" stopColor="#9c332c" />
+      </linearGradient>
+      <linearGradient id="blue26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#1d4fa3" />
+        <stop offset="0.35" stopColor="#3b82d6" />
+        <stop offset="0.55" stopColor="#7db4e8" />
+        <stop offset="0.8" stopColor="#2a63b8" />
+        <stop offset="1" stopColor="#163a75" />
+      </linearGradient>
+      <linearGradient id="plum26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#4a2d52" />
+        <stop offset="0.35" stopColor="#7a4f85" />
+        <stop offset="0.55" stopColor="#a87bb3" />
+        <stop offset="0.8" stopColor="#5d3a63" />
+        <stop offset="1" stopColor="#3a243f" />
+      </linearGradient>
+      <linearGradient id="hatch26" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#c5c8cf" />
+        <stop offset="0.45" stopColor="#ffffff" />
+        <stop offset="1" stopColor="#aeb1b8" />
+      </linearGradient>
+      <pattern id="pencilstripes" width="6" height="6" patternTransform="rotate(38)" patternUnits="userSpaceOnUse">
+        <rect width="6" height="6" fill="#f4f5f7" />
+        <rect width="3" height="6" fill="#b9bcc4" />
+      </pattern>
+      <pattern id="ropestripes" width="7" height="7" patternTransform="rotate(32)" patternUnits="userSpaceOnUse">
+        <rect width="7" height="7" fill="#ececef" />
+        <rect width="3.4" height="7" fill="#8f9096" />
       </pattern>
     </defs>
   )
 }
 
 /** Standing instrument for each palette tool — nib at the TOP, base at bottom. */
+/** Standing instrument for each palette tool — tip at the TOP, base at bottom.
+ *  Redrawn to match the real iPadOS 26 Markup capsule: white barrel with a
+ *  single colored band, metallic/colored tip, and the tiny grey glyph printed
+ *  low on the barrel (A / dots / 50). */
 export function ToolArt({ tool, size = 34 }: { tool: ToolId; size?: number }) {
-  const common = { width: size, height: size * 1.7, viewBox: '0 0 40 68', fill: 'none' } as const
+  const common = { width: size, height: size * 1.62, viewBox: '0 0 44 72', fill: 'none', xmlns: 'http://www.w3.org/2000/svg' } as const
   const d = <Defs />
+  // shared white barrel + soft highlight, used by every instrument
+  const barrel = (
+    <>
+      <rect x="14.1" y="22.5" width="15.8" height="43.5" rx="6.2" fill="url(#body26)" stroke="#b9bac2" strokeWidth="0.7" />
+      <path d="M17.3 30v32" stroke="#ffffff" strokeWidth="1.7" opacity="0.85" strokeLinecap="round" />
+    </>
+  )
   switch (tool) {
-    // Apple-Pencil-style pen: metal cone tip, white barrel
+    // Pen — first tool in the iPadOS 26 capsule: sharp silver cone, white
+    // barrel with the small grey "A" (fountain / scribble pen).
     case 'pen':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 2.5 16.2 19h7.6L20 2.5z" fill="url(#m26)" />
-          <path d="M20 2.5v16.5" stroke="#8f9096" strokeWidth="0.8" />
-          <rect x="15.2" y="19" width="9.6" height="45" rx="4.4" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
-          <rect x="15.2" y="21.5" width="9.6" height="2.4" fill="#2e2f34" opacity="0.85" />
+          <path d="M22 2.6 15.4 23.5h13.2L22 2.6z" fill="url(#nib26)" stroke="#73747b" strokeWidth="0.6" strokeLinejoin="round" />
+          <path d="M22 2.6 15.4 23.5h3L22 2.6z" fill="#ffffff" opacity="0.55" />
+          <path d="M20 14h4" stroke="#4d4e55" strokeWidth="0.8" opacity="0.7" />
+          {barrel}
+          <text x="22" y="56" textAnchor="middle" fontFamily="-apple-system, system-ui, sans-serif" fontWeight="700" fontSize="9" fill="#8d8e95">A</text>
         </svg>
       )
-    // Mono line: technical pen, fine needle tip + black bands
+    // Mono line — matte black sharp cone, white barrel, ONE thick black band.
     case 'monoline':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 2 18.4 12h3.2L20 2z" fill="url(#m26)" />
-          <rect x="19.1" y="2" width="1.8" height="10" fill="#5b5c63" />
-          <path d="M17.6 12h4.8l1 5h-6.8l1-5z" fill="url(#m26)" />
-          <rect x="16" y="17" width="8" height="47" rx="3.8" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
-          <rect x="16" y="18.6" width="8" height="2.2" fill="#26262b" />
-          <rect x="16" y="24" width="8" height="2.2" fill="#26262b" />
+          <path d="M22 2.4 15.2 23.5h13.6L22 2.4z" fill="url(#ink26)" />
+          <path d="M22 2.4 15.2 23.5h3.4L22 2.4z" fill="#54555c" opacity="0.65" />
+          <circle cx="22" cy="4.6" r="0.85" fill="#050507" />
+          {barrel}
+          <rect x="14.1" y="44" width="15.8" height="4.6" fill="url(#ink26)" />
         </svg>
       )
-    // Marker / highlighter: yellow chisel + yellow band on white barrel
+    // Marker — yellow flat chisel tip, white barrel, yellow band, two grey dots.
     case 'marker':
       return (
         <svg {...common}>
           {d}
-          <path d="M16.6 2.5h6.8L21.6 12h-3.2l-1.8-9.5z" fill="#FED030" />
-          <rect x="15.6" y="12" width="8.8" height="5.4" rx="1.4" fill="#FED030" />
-          <rect x="15.4" y="17.4" width="9.2" height="46.6" rx="4.2" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
-          <rect x="15.4" y="19.4" width="9.2" height="5" fill="#FED030" opacity="0.9" />
+          <path d="M16.6 3.2h10.8l2.4 20.3H14.2L16.6 3.2z" fill="url(#yellow26)" stroke="#c9a227" strokeWidth="0.6" strokeLinejoin="round" />
+          <path d="M16.6 3.2h10.8l0.6 4.6H16l0.6-4.6z" fill="#ffdf6b" opacity="0.9" />
+          {barrel}
+          <rect x="14.1" y="40" width="15.8" height="6" fill="url(#yellow26)" />
+          <circle cx="20.1" cy="56.4" r="0.75" fill="#8d8e95" />
+          <circle cx="23.9" cy="56.4" r="0.75" fill="#8d8e95" />
         </svg>
       )
-    // Reed pen (iPadOS 26): carved wooden pen
+    // Reed — NEW in iPadOS 26: white nib base, black ANGLED (broad-edge)
+    // face — the Kamish reed pen. Layered slabs keep it connected to the barrel.
     case 'reed':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 2.5 16.8 14h6.4L20 2.5z" fill="#5d3a1e" />
-          <path d="M17.4 8.5c1.7-1 3.5-1 5.2 0" stroke="#3f2712" strokeWidth="1" />
-          <rect x="15.6" y="14" width="8.8" height="50" rx="3.6" fill="url(#reed26)" stroke="#6d4426" strokeWidth="0.8" />
-          <path d="M15.6 20h8.8M15.6 26h8.8M15.6 32h8.8" stroke="#6d4426" strokeWidth="1" opacity="0.55" />
+          <path d="M11.8 8.9 30.2 18.9 28.6 23.6 13.4 23.6z" fill="url(#body26)" stroke="#b9bac2" strokeWidth="0.6" strokeLinejoin="round" />
+          <path d="M13.4 5 28.9 13.6 27.5 17.9 12 9.3z" fill="url(#ink26)" stroke="#333339" strokeWidth="0.7" strokeLinejoin="round" />
+          <path d="M13.4 5 28.9 13.6 28.2 15.4 12.7 6.8z" fill="#5a5b62" opacity="0.85" />
+          <path d="M17.4 10 24.2 13.9" stroke="#101014" strokeWidth="0.9" opacity="0.8" strokeLinecap="round" />
+          {barrel}
         </svg>
       )
-    // Eraser: white barrel + salmon cap
+    // Eraser — coral rounded cap, plain white barrel (iPadOS 26 look).
     case 'eraser':
       return (
         <svg {...common}>
           {d}
-          <rect x="14.6" y="2.5" width="10.8" height="13" rx="3.4" fill="#F08A78" stroke="#d87463" strokeWidth="0.7" />
-          <rect x="14.2" y="15.5" width="11.6" height="48.5" rx="4.4" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
-          <rect x="14.2" y="17.8" width="11.6" height="2" fill="#cfd1d8" />
+          <path d="M15.9 8.4a6.1 6.1 0 0 1 12.2 0V24.6H15.9V8.4z" fill="url(#coral26)" stroke="#c26a5a" strokeWidth="0.7" />
+          <path d="M15.9 15.4h12.2" stroke="#b05748" strokeWidth="0.9" opacity="0.75" />
+          {barrel}
         </svg>
       )
-    // Lasso: coiled rope loop with hanging tail
+    // Lasso — white barrel, conical tip wrapped in diagonal rope hatching.
     case 'lasso':
       return (
         <svg {...common}>
           {d}
-          <ellipse cx="20" cy="17" rx="10.5" ry="12.5" stroke="#A8794E" strokeWidth="3.6" />
-          <ellipse cx="20" cy="17" rx="10.5" ry="12.5" stroke="#8a5a33" strokeWidth="1" strokeDasharray="3 5" />
-          <path d="M26.5 27.5c3 4.5 4 9.5 3 14.5" stroke="#A8794E" strokeWidth="3.4" strokeLinecap="round" />
-          <path d="M29.5 42c-.4 3-1.6 5.6-3.6 8" stroke="#8a5a33" strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M22 2.6 14.6 23.5h14.8L22 2.6z" fill="url(#ropestripes)" stroke="#8f9096" strokeWidth="0.6" strokeLinejoin="round" />
+          <path d="M22 2.6 14.6 23.5h3.4L22 2.6z" fill="#ffffff" opacity="0.5" />
+          {barrel}
+          <rect x="14.1" y="46" width="15.8" height="2.6" fill="#d7d8dd" opacity="0.9" />
         </svg>
       )
-    // Ruler: vertical aluminium ruler
+    // Ruler — white translucent slab, grey ticks down the left edge.
     case 'ruler':
       return (
         <svg {...common}>
           {d}
-          <rect x="13" y="2" width="14" height="63" rx="2.4" fill="url(#body26)" stroke="#b7b9c1" strokeWidth="0.8" />
-          <rect x="13.6" y="3" width="2.4" height="61" fill="url(#m26)" opacity="0.5" />
-          <path d="M13 10h5M13 18h3.6M13 26h5M13 34h3.6M13 42h5M13 50h3.6M13 58h5" stroke="#7d7e86" strokeWidth="1.1" />
+          <rect x="15.2" y="2.5" width="13.6" height="66.5" rx="2.4" fill="#f4f4f7" fillOpacity="0.96" stroke="#a8a9b0" strokeWidth="0.7" />
+          <rect x="15.2" y="2.5" width="4.2" height="66.5" fill="#ffffff" opacity="0.65" />
+          {[8, 14, 20, 26, 33.5, 40, 46, 52, 59.5].map((y, i) => (
+            <line key={i} x1="16.2" x2={i % 2 === 0 ? '24.5' : '21'} y1={y} y2={y} stroke="#55565e" strokeWidth={i % 2 === 0 ? '1.15' : '0.85'} />
+          ))}
+          <circle cx="25.6" cy="6" r="0.8" fill="#a8a9b0" />
         </svg>
       )
-    // Pencil: striped cone + white barrel (iPadOS 26 style)
+    // Pencil — traditional graphite pencil: white barrel, blue band, blue
+    // sharp cone and the tiny grey "50" (the iPadOS 26 Pencil tool).
     case 'pencil':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 2.5 15.4 20h9.2L20 2.5z" fill="url(#pencilstripes)" stroke="#9ba0a8" strokeWidth="0.7" />
-          <path d="M20 2.5 18 10.5l2-2.4 2 2.4L20 2.5z" fill="#7f848d" />
-          <rect x="15.4" y="20" width="9.2" height="44" rx="4.2" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
+          <path d="M22 2.4 15.3 23.5h13.4L22 2.4z" fill="url(#blue26)" stroke="#1f5fc4" strokeWidth="0.6" strokeLinejoin="round" />
+          <path d="M22 2.4 15.3 23.5h3.1L22 2.4z" fill="#8fbef5" opacity="0.7" />
+          {barrel}
+          <rect x="14.1" y="42.5" width="15.8" height="4.6" fill="url(#blue26)" />
+          <text x="22" y="58.6" textAnchor="middle" fontFamily="-apple-system, system-ui, sans-serif" fontWeight="700" fontSize="7" fill="#8d8e95">50</text>
         </svg>
       )
-    // legacy tools (kept for saved documents)
+    // Crayon — white candle body, red wax cone tip and a red band.
     case 'crayon':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 2.5 16.8 12h6.4L20 2.5z" fill="#e2574c" />
-          <rect x="16" y="12" width="8" height="52" rx="3.8" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
-          <rect x="16" y="14" width="8" height="6" fill="#e2574c" opacity="0.75" />
+          <path d="M18.2 5.6a3.9 3.9 0 0 1 7.6 0l2.2 17.9H16L18.2 5.6z" fill="url(#redwax26)" stroke="#8f2f28" strokeWidth="0.6" strokeLinejoin="round" />
+          <path d="M20.9 5.8a1.5 1.5 0 0 1 2.3 0" stroke="#f2a196" strokeWidth="1.1" opacity="0.85" />
+          {barrel}
+          <rect x="14.1" y="44.5" width="15.8" height="4.6" fill="url(#redwax26)" />
         </svg>
       )
+    // Watercolor — white brush, splayed sable tip tinted plum + pigment dots.
     case 'watercolor':
       return (
         <svg {...common}>
           {d}
-          <path d="M20 2.5 17 12h6L20 2.5z" fill="#3c4250" />
-          <rect x="15.6" y="12" width="8.8" height="52" rx="3.8" fill="url(#body26)" stroke="#c9cbd2" strokeWidth="0.8" />
-          <rect x="15.6" y="14" width="8.8" height="7" fill="#4a5468" opacity="0.7" />
+          <path d="M22 2.8c-2.6 4.6-3.6 9-2.1 13.5h4.2C25.6 12 24.6 7.4 22 2.8z" fill="url(#plum26)" stroke="#5d3a63" strokeWidth="0.6" strokeLinejoin="round" />
+          <path d="M22 2.8c-0.9 2.4-1.3 4.6-1 6.9h2c0.3-2.3-0.1-4.5-1-6.9z" fill="#8a5a92" opacity="0.9" />
+          <path d="M19.4 16.3h5.2l1.6 8.4H17.8l1.6-8.4z" fill="url(#wood26)" stroke="#a8845a" strokeWidth="0.5" strokeLinejoin="round" />
+          {barrel}
+          <circle cx="19.4" cy="56" r="1" fill="#b06ab8" opacity="0.85" />
+          <circle cx="24.6" cy="56" r="1" fill="#6a9bd8" opacity="0.85" />
         </svg>
       )
+    // Calligraphy — broad-edge stub nib (flat cut), ink-dark, no band.
     case 'calligraphy':
       return (
         <svg {...common}>
           {d}
-          <path d="M14.8 2.5 20 12l5.2-9.5-10.4 0z" fill="url(#m26)" />
-          <rect x="16" y="12" width="8" height="52" rx="3.8" fill="#31313a" />
-          <rect x="16" y="26" width="8" height="2.4" fill="#c9a44a" opacity="0.9" />
+          <path d="M13.4 5.5h17.2v9.5l-4.2 10H17.6l-4.2-10V5.5z" fill="url(#m26)" stroke="#585960" strokeWidth="0.7" strokeLinejoin="round" />
+          <path d="M13.4 5.5h17.2v3.4H13.4z" fill="#e8e8ec" opacity="0.75" />
+          <path d="M17.9 17.2h8.2" stroke="#333339" strokeWidth="2.4" />
+          {barrel}
         </svg>
       )
     default:
       return null
   }
 }
-
-// ── Shape sheet glyphs ───────────────────────────────────────────────────────
-
-import type { ShapeKind } from '../types'
 
 export function ShapeGlyph({ kind, size = 26 }: { kind: ShapeKind; size?: number }) {
   const common = {

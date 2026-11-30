@@ -1,17 +1,40 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store'
-import { ChevronRightIcon, DocIcon, PagesIcon, PhotoIcon, RedoIcon, ShareIcon, UndoIcon } from './icons'
+import { ChevronRightIcon, DocIcon, PagesIcon, PhotoIcon, RedoIcon, ShareIcon, UndoIcon, FolderIcon, TouchIcon, PenTipIcon, SunIcon, MoonIcon, AutoThemeIcon } from './icons'
+import { getThemePref, cycleThemePref, type ThemePref } from '../lib/theme'
 
 export function TopBar({ pagesOpen, onTogglePages }: { pagesOpen: boolean; onTogglePages: () => void }) {
   const { state, dispatch } = useStore()
   const [exportOpen, setExportOpen] = useState(false)
+  const [themePref, setThemePref] = useState<ThemePref>(() => getThemePref())
+  const [pillVisible, setPillVisible] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const pdfRef = useRef<HTMLInputElement>(null)
 
+  // show the touch/pencil badge briefly whenever the input type changes
+  useEffect(() => {
+    if (!state.lastInput) return
+    setPillVisible(true)
+    const t = setTimeout(() => setPillVisible(false), 2300)
+    return () => clearTimeout(t)
+  }, [state.lastInput, state.lastInputAt])
+
   return (
+    <>
     <div className="topbar">
+      <button className="topbar-btn" title="Documents (Files)" onClick={() => { window.location.hash = '#/files' }} aria-label="Back to documents">
+        <FolderIcon size={17} />
+      </button>
       <button className={'topbar-btn' + (pagesOpen ? ' on' : '')} title="Pages" onClick={onTogglePages}>
         <PagesIcon size={17} />
+      </button>
+      <button
+        className="topbar-btn"
+        title={themePref === 'system' ? 'Appearance: System (tap for Dark)' : themePref === 'dark' ? 'Appearance: Dark (tap for Light)' : 'Appearance: Light (tap for System)'}
+        aria-label="Cycle appearance: system, dark, light"
+        onClick={() => setThemePref(cycleThemePref())}
+      >
+        {themePref === 'system' ? <AutoThemeIcon size={17} /> : themePref === 'dark' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
       </button>
       <button className="topbar-btn" title="Import image (photo markup)" onClick={() => fileRef.current?.click()}>
         <PhotoIcon size={17} />
@@ -82,6 +105,18 @@ export function TopBar({ pagesOpen, onTogglePages }: { pagesOpen: boolean; onTog
         }}
       />
     </div>
+    {pillVisible && state.lastInput && (
+      <div className={'input-pill ' + state.lastInput} role="status" aria-live="polite">
+        {state.lastInput === 'touch' && <TouchIcon size={14} />}
+        {state.lastInput === 'pen' && <PenTipIcon size={14} />}
+        {state.lastInput === 'mouse' && <TouchIcon size={14} />}
+        <span>
+          {state.lastInput === 'touch' ? 'Touch drawing' : state.lastInput === 'pen' ? 'Pencil' : 'Mouse'}
+        </span>
+        <span className="input-pill-dot" />
+      </div>
+    )}
+    </>
   )
 }
 
@@ -121,7 +156,7 @@ export function PagesRail({ open }: { open: boolean }) {
   )
 }
 
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { composePage } from '../lib/render'
 import { bgSrc, loadImage } from '../lib/assets'
 import { renderThumb } from '../lib/pdfback'

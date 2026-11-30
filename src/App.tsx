@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { StoreProvider, useStore, newPage } from './state/store'
+import { StoreProvider, useStore, newPage, freshDoc } from './state/store'
 import type { Doc, Page } from './types'
 import { A4 } from './types'
 import { TopBar, PagesRail } from './components/TopBar'
 import { PageView } from './components/PageView'
 import { Palette } from './components/Palette'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
-import { savePrefs } from './lib/storage'
-import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
+import { savePrefs, loadLastDocId, saveLastDocId } from './lib/storage'
+import { idbSaveDoc, idbLoadDoc, idbListDocs, migrateLegacy, newDocId } from './lib/idb'
 import { setPdfSource, adoptDoc, ensureBgNow, ensurePreview, setImportActive, setScrollBusy } from './lib/pdfback'
 import { packMarkup, unpackMarkup } from './lib/markupfile'
-import { bgSrc, loadImage } from './lib/assets'
-import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
+import { bgSrc, loadImage, releaseBgUrl } from './lib/assets'
+import { Library } from './components/Library'
+import { MarkupGlyphIcon } from './components/icons'
+import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache, LOW_MEM } from './lib/render'
 
 export default function App() {
   return (
@@ -21,22 +23,66 @@ export default function App() {
   )
 }
 
+// ── Hash routing: the Files library lives at #/files, each document at
+// #/doc/<id> — real URLs, so every document (and the library itself) is a
+// linkable tab. First launch (no hash) opens the last-used document.
+const HASH_FILES = '#/files'
+const docHash = (id: string) => `#/doc/${encodeURIComponent(id)}`
+function parseHash(): { screen: 'library' | 'editor' | 'auto'; docId?: string } {
+  const h = typeof window !== 'undefined' ? window.location.hash : ''
+  const m = h.match(/^#\/(files|doc\/([^/?#]+))/)
+  if (!m) return { screen: 'auto' }
+  if (m[1] === 'files') return { screen: 'library' }
+  try {
+    return { screen: 'editor', docId: decodeURIComponent(m[2]) }
+  } catch {
+    return { screen: 'auto' }
+  }
+}
+
 function AppInner() {
   const { state, dispatch } = useStore()
   const [pagesOpen, setPagesOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 900)
   const [nearIds, setNearIds] = useState<Set<string>>(new Set(state.doc.pages.slice(0, 2).map(p => p.id)))
   const [importProgress, setImportProgress] = useState<{ done: number; total: number; label: string } | null>(null)
+  const [ready, setReady] = useState(false)
   const cancelImportRef = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const screenRef = useRef(state.screen)
+  screenRef.current = state.screen
+  const docIdRef = useRef(state.currentDocId)
+  docIdRef.current = state.currentDocId
 
-  // ── restore saved document (IndexedDB — full fidelity, any size) ──
+  // ── restore from the URL: #/files lands on the library, #/doc/<id> opens
+  // that exact document (deep-link / new tab), no hash opens the last used ──
   useEffect(() => {
     let alive = true
-    idbLoadDoc().then(saved => {
-      if (!alive || !saved) return
-      const doc = saved as Doc
-      if (doc?.pages?.length) dispatch({ type: 'LOAD_DOC', doc })
-    })
+    ;(async () => {
+      // capture the URL BEFORE any await: the URL-sync effect may rewrite
+      // location.hash to #/files while migrateLegacy() is still pending
+      const h = parseHash()
+      await migrateLegacy()
+      const list = await idbListDocs()
+      if (h.screen === 'library') {
+        if (alive) setReady(true)
+        return
+      }
+      const last = loadLastDocId()
+      const wanted = h.screen === 'editor' && h.docId && list.some(e => e.id === h.docId) ? h.docId : null
+      const fallback = last && list.some(e => e.id === last) ? last : list[0]?.id
+      const target = wanted ?? fallback
+      if (target) {
+        const saved = await idbLoadDoc(target)
+        if (alive && saved?.pages?.length) {
+          dispatch({ type: 'LOAD_DOC', doc: saved as Doc, docId: target })
+          saveLastDocId(target)
+        } else if (alive && h.docId && !wanted) {
+          // stale deep link — land on Files instead of a blank editor
+          window.location.hash = HASH_FILES
+        }
+      }
+      if (alive) setReady(true)
+    })()
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -53,6 +99,10 @@ function AppInner() {
   const previewTokenRef = useRef(0)
   useEffect(() => {
     if (!state.doc.pdfSrc) return
+    // On 4GB devices the background pre-render loop is a memory amplifier: it
+    // walks ALL pages and queues 120 bitmaps the user may never look at.
+    // Pages render on-demand (ensureBg on mount) instead.
+    if (LOW_MEM) return
     const lazy = state.doc.pages.filter(p => p.pdfPage != null && !p.bg)
     if (!lazy.length) return
     const token = ++previewTokenRef.current
@@ -83,16 +133,27 @@ function AppInner() {
   const savedDocRef = useRef<Doc | null>(null)
   const lastSaveAtRef = useRef(0)
   const doSave = (doc: Doc) => {
+    // the library screen is read-only over IndexedDB — never let the
+    // editor's timers re-create (or overwrite) a document from there
+    if (screenRef.current !== 'editor') return
+    const docId = docIdRef.current
+    if (!docId) return
     const prev = savedDocRef.current
     const changedBgs = new Set<string>()
     if (prev) {
       const prevBg = new Map(prev.pages.map(p => [p.id, p.bg]))
       for (const p of doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
+      // revoke object URLs of superseded backgrounds (preview → full upgrades,
+      // page deletion) — stale URLs pin their multi-MB blobs forever
+      const nextBg = new Set(doc.pages.map(p => p.bg))
+      for (const bg of prevBg.values()) {
+        if (bg && !nextBg.has(bg)) releaseBgUrl(bg)
+      }
     } else {
       for (const p of doc.pages) if (p.bg) changedBgs.add(p.id)
     }
     const pdfChanged = (doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
-    void idbSaveDoc(doc, changedBgs, pdfChanged)
+    void idbSaveDoc(docId, doc, changedBgs, pdfChanged)
     savedDocRef.current = doc
     lastSaveAtRef.current = Date.now()
   }
@@ -112,6 +173,9 @@ function AppInner() {
   // write would otherwise be killed mid-transaction
   useEffect(() => {
     const flush = () => {
+      if (screenRef.current !== 'editor') return
+      const docId = docIdRef.current
+      if (!docId) return
       const doc = docRef.current
       const prev = savedDocRef.current
       if (!doc || prev === doc) return
@@ -119,7 +183,7 @@ function AppInner() {
       const prevBg = new Map((prev?.pages ?? []).map(p => [p.id, p.bg]))
       for (const p of doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
       const pdfChanged = (doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
-      void idbSaveDoc(doc, changedBgs, pdfChanged)
+      void idbSaveDoc(docId, doc, changedBgs, pdfChanged)
       savedDocRef.current = doc
       lastSaveAtRef.current = Date.now()
     }
@@ -134,6 +198,60 @@ function AppInner() {
       minimized: state.minimized,
     })
   }, [state.autoMinimize, state.palettePos, state.minimized])
+
+  useEffect(() => {
+    if (state.screen === 'editor' && state.currentDocId) {
+      saveLastDocId(state.currentDocId)
+      const want = docHash(state.currentDocId)
+      if (window.location.hash !== want) window.history.replaceState(null, '', want)
+      document.title = `${state.doc.name || 'Untitled'} — Markup`
+    } else if (state.screen === 'library') {
+      if (window.location.hash !== HASH_FILES) window.history.replaceState(null, '', HASH_FILES)
+      document.title = 'Files — Markup'
+    }
+  }, [state.screen, state.currentDocId, state.doc.name])
+
+  // ── library navigation: the Files screen is a real tab (#/files) ──
+  useEffect(() => {
+    const onHash = () => {
+      const h = parseHash()
+      const current = screenRef.current
+      if (h.screen === 'library') {
+        const doc = docRef.current
+        if (doc && current === 'editor') doSave(doc)
+        dispatch({ type: 'SHOW_LIBRARY' })
+        return
+      }
+      if (h.screen === 'editor' && h.docId) {
+        if (h.docId === docIdRef.current && current === 'editor') return
+        const doc = docRef.current
+        if (doc && current === 'editor') doSave(doc)
+        void openDoc(h.docId)
+      }
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
+
+  const openDoc = async (id: string) => {
+    const doc = docRef.current
+    if (doc && screenRef.current === 'editor') doSave(doc)
+    const saved = await idbLoadDoc(id)
+    if (saved?.pages?.length) {
+      dispatch({ type: 'LOAD_DOC', doc: saved as Doc, docId: id })
+    } else {
+      // stale deep link — files list it; bounce to Files
+      window.location.hash = HASH_FILES
+    }
+  }
+
+  const newDoc = () => {
+    const doc = docRef.current
+    if (doc && screenRef.current === 'editor') doSave(doc)
+    // the sync effect rewrites the URL to #/doc/<newid>
+    dispatch({ type: 'LOAD_DOC', doc: freshDoc(), docId: newDocId() })
+  }
 
   // initial current page
   useEffect(() => {
@@ -162,13 +280,13 @@ function AppInner() {
             } else if (next.has(id)) {
               const r = (en.target as HTMLElement).getBoundingClientRect()
               const vh = window.innerHeight
-              if (r.bottom < -vh * 0.75 || r.top > vh * 1.75) { next.delete(id); changed = true }
+              if (r.bottom < -vh * (LOW_MEM ? 0.45 : 0.75) || r.top > vh * (LOW_MEM ? 1.45 : 1.75)) { next.delete(id); changed = true }
             }
           }
           return changed ? next : prev
         })
       },
-      { root: document.querySelector('.viewport'), rootMargin: '75% 0px 75% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
+      { root: document.querySelector('.viewport'), rootMargin: LOW_MEM ? '35% 0px 35% 0px' : '75% 0px 75% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
     )
     wraps.forEach(w => io.observe(w))
     return () => io.disconnect()
@@ -456,8 +574,7 @@ function AppInner() {
             const doc = await unpackMarkup(txt)
             if (doc) {
               clearStrokeCache()
-              void idbClearDoc()
-              dispatch({ type: 'LOAD_DOC', doc })
+              dispatch({ type: 'LOAD_DOC', doc, docId: newDocId() })
             }
           })
         }
@@ -545,6 +662,17 @@ function AppInner() {
 
   const pages = useMemo(() => state.doc.pages, [state.doc.pages])
 
+  if (!ready) {
+    return (
+      <div className="app-boot" aria-label="Opening your documents">
+        <div className="app-boot-mark"><MarkupGlyphIcon size={52} /></div>
+      </div>
+    )
+  }
+  if (state.screen === 'library') {
+    return <Library onOpen={id => { window.location.hash = docHash(id) }} onNew={newDoc} />
+  }
+
   return (
     <div className="app">
       <TopBar pagesOpen={pagesOpen} onTogglePages={() => setPagesOpen(v => !v)} />
@@ -583,8 +711,7 @@ function AppInner() {
               const doc = await unpackMarkup(txt)
               if (doc) {
                 clearStrokeCache()
-                void idbClearDoc()
-                dispatch({ type: 'LOAD_DOC', doc })
+                dispatch({ type: 'LOAD_DOC', doc, docId: newDocId() })
               }
             })
           }

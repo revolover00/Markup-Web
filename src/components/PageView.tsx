@@ -6,7 +6,7 @@ import type {
 } from '../types'
 import { bbox, dist, pointInPoly, rectsOverlap, strokeHitByLasso, uid } from '../lib/geometry'
 import { recognizeShape } from '../lib/shapes'
-import { canvasBudgetPx, composePage, drawLiveStroke, drawObj } from '../lib/render'
+import { canvasBudgetPx, composePage, composeRegion, drawLiveStroke, drawObj, LOW_MEM } from '../lib/render'
 import { bgSrc, useImages } from '../lib/assets'
 import { ensureBg, ensureFull, cancelFull } from '../lib/pdfback'
 import { DotsIcon } from './icons'
@@ -51,7 +51,10 @@ interface RulerState { cx: number; cy: number; angle: number; len: number }
 export function PageView({ page, active, near }: Props) {
   const { state, dispatch } = useStore()
   const composeRef = useRef<HTMLCanvasElement>(null)
+  const detailRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const detailFnRef = useRef<(() => void) | null>(null)
 
   const [ruler, setRuler] = useState<RulerState>({
     cx: page.w / 2,
@@ -111,6 +114,63 @@ export function PageView({ page, active, near }: Props) {
   }, [page.bg, elems])
   const images = useImages(srcs)
 
+  // ── detail pass: crisp bitmap of just the visible region (see render.ts) ──
+  const renderDetailCanvas = () => {
+    const canvas = detailRef.current
+    if (!canvas) return
+    const hide = () => {
+      if (canvas.width !== 0) canvas.width = 0
+      canvas.style.display = 'none'
+    }
+    if (gesturingRef.current) { hide(); return }
+    const raw = page.w * zoom * dpr * (page.h * zoom * dpr)
+    if (raw <= COMPOSE_MAX_PIXELS) { hide(); return } // base compose already crisp
+    const wrap = wrapRef.current
+    const vp = document.querySelector('.viewport') as HTMLElement | null
+    if (!wrap || !vp) { hide(); return }
+    const wr = wrap.getBoundingClientRect()
+    const vpr = vp.getBoundingClientRect()
+    let x0 = Math.max(0, vpr.left - wr.left)
+    let y0 = Math.max(0, vpr.top - wr.top)
+    let x1 = Math.min(wr.width, vpr.right - wr.left)
+    let y1 = Math.min(wr.height, vpr.bottom - wr.top)
+    if (x1 - x0 < 8 || y1 - y0 < 8) { hide(); return }
+    // inflate so short scrolls stay covered until the debounced re-render
+    const padX = (x1 - x0) * 0.18
+    const padY = (y1 - y0) * 0.18
+    x0 = Math.max(0, x0 - padX)
+    y0 = Math.max(0, y0 - padY)
+    x1 = Math.min(wr.width, x1 + padX)
+    y1 = Math.min(wr.height, y1 + padY)
+    const region = { x: x0 / zoom, y: y0 / zoom, w: (x1 - x0) / zoom, h: (y1 - y0) / zoom }
+    composeRegion(canvas, page, elems, { scale: zoom * dpr, images, hideIds: hideIdsRef.current, region })
+    canvas.style.display = 'block'
+    canvas.style.left = `${region.x * zoom}px`
+    canvas.style.top = `${region.y * zoom}px`
+    canvas.style.width = `${region.w * zoom}px`
+    canvas.style.height = `${region.h * zoom}px`
+  }
+  detailFnRef.current = renderDetailCanvas
+
+  // re-render the crisp region once scrolling settles (it moves with the page,
+  // so short pans need nothing — this covers real viewport movement)
+  useEffect(() => {
+    const vp = document.querySelector('.viewport') as HTMLElement | null
+    if (!vp) return
+    let t: ReturnType<typeof setTimeout> | null = null
+    const onScroll = () => {
+      if (t) clearTimeout(t)
+      t = setTimeout(() => detailFnRef.current?.(), 130)
+    }
+    vp.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      if (t) clearTimeout(t)
+      vp.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [])
+
   const zoom = state.zoom
   const dpr = DPR()
   // live overlay bitmap scale (capped — huge zooms must not OOM the tab)
@@ -126,7 +186,7 @@ export function PageView({ page, active, near }: Props) {
   }, [near, active, page.id, page.pdfPage, page.bg, dispatch])
   useEffect(() => {
     if (!near || page.pdfPage == null || (page.bg && page.bgFull)) return
-    const t = setTimeout(() => ensureFull(page, dispatch, active), 380)
+    const t = setTimeout(() => ensureFull(page, dispatch, active), LOW_MEM ? 550 : 380)
     return () => clearTimeout(t)
   }, [near, active, page.id, page.pdfPage, page.bg, page.bgFull, dispatch])
   useEffect(() => {
@@ -147,6 +207,8 @@ export function PageView({ page, active, near }: Props) {
         overlay.style.width = `${page.w * zoom}px`
         overlay.style.height = `${page.h * zoom}px`
       }
+      const det = detailRef.current
+      if (det && det.width !== 0) det.width = 0 // stale crisp region would double-draw
       return
     }
     composePage(canvas, page, elems, {
@@ -170,6 +232,7 @@ export function PageView({ page, active, near }: Props) {
       overlay.style.width = `${page.w * zoom}px`
       overlay.style.height = `${page.h * zoom}px`
     }
+    renderDetailCanvas()
     markDirty()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, elems, images, zoom, dpr, hideVersion, recomposeTick, near])
@@ -470,6 +533,10 @@ export function PageView({ page, active, near }: Props) {
     lastMoveAtRef.current = Date.now()
     setSelMenu(false)
     setCpOpen(false)
+    dispatch({
+      type: 'SET_LAST_INPUT',
+      input: e.pointerType === 'pen' ? 'pen' : e.pointerType === 'touch' ? 'touch' : 'mouse',
+    })
 
     // object handles first
     if (state.selection.type === 'obj') {
@@ -914,9 +981,11 @@ export function PageView({ page, active, near }: Props) {
     <div
       className="page-wrap"
       data-page={page.id}
+      ref={wrapRef}
       style={{ width: page.w * zoom, height: page.h * zoom }}
     >
       <canvas ref={composeRef} className="page-canvas" />
+      <canvas ref={detailRef} className="page-detail" style={{ display: 'none' }} />
       <canvas
         ref={overlayRef}
         className="page-overlay"

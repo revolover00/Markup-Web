@@ -1,0 +1,14 @@
+// Single source of truth for "this device cannot afford iPad-class bitmaps".
+// Android Chrome reports navigator.deviceMemory (approximate GiB, often
+// rounded); some devices under-report or omit it entirely, so the user can
+// force the low-memory path with ?lowmem=1 in the URL or via
+//   localStorage.setItem('markup-web-lowmem', '1')
+export const LOW_MEM = (() => {
+  if (typeof navigator === 'undefined') return false
+  try {
+    if (localStorage.getItem('markup-web-lowmem') === '1') return true
+    if (typeof location !== 'undefined' && /[?&]lowmem=1(&|$)/.test(location.search)) return true
+  } catch { /* private mode */ }
+  const dm = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  return typeof dm === 'number' ? dm <= 4 : false
+})()

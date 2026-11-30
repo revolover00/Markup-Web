@@ -32,3 +32,13 @@ export function loadPrefs(): Prefs | null {
     return raw ? (JSON.parse(raw) as Prefs) : null
   } catch { return null }
 }
+
+const LAST_DOC_KEY = 'markup-web-last-doc-v1'
+
+export function saveLastDocId(id: string) {
+  try { localStorage.setItem(LAST_DOC_KEY, id) } catch { /* ignore */ }
+}
+
+export function loadLastDocId(): string | null {
+  try { return localStorage.getItem(LAST_DOC_KEY) } catch { return null }
+}

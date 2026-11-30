@@ -125,8 +125,8 @@ export function Palette() {
     <div
       className={`pal pal-${edge}`}
       style={edge === 'bottom' || edge === 'top'
-        ? { [edge]: 14, left: `calc(50% + ${offset}px)`, transform: 'translateX(-50%)' }
-        : { [edge]: 14, top: `calc(50% + ${offset}px)`, transform: 'translateY(-50%)' }}
+        ? { [edge]: 18, left: `calc(50% + ${offset}px)`, transform: 'translateX(-50%)' }
+        : { [edge]: 18, top: `calc(50% + ${offset}px)`, transform: 'translateY(-50%)' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
