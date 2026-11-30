@@ -20,7 +20,7 @@ const imgCache = new Map<string, HTMLImageElement>()
 const imgPending = new Map<string, Promise<HTMLImageElement | null>>()
 // ~40MB decoded RGBA on 4GB devices vs ~104MB otherwise — decoded bitmaps
 // were the dominant cost during long scroll sessions through big PDFs
-const IMG_BUDGET_PX = LOW_MEM ? 18_000_000 : 26_000_000
+const IMG_BUDGET_PX = LOW_MEM ? 10_000_000 : 26_000_000
 let imgBudgetUsed = 0
 
 function imgPx(img: HTMLImageElement): number {

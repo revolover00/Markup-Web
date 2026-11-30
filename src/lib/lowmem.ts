@@ -9,6 +9,12 @@ export const LOW_MEM = (() => {
     if (localStorage.getItem('markup-web-lowmem') === '1') return true
     if (typeof location !== 'undefined' && /[?&]lowmem=1(&|$)/.test(location.search)) return true
   } catch { /* private mode */ }
+  const ua = navigator.userAgent || ''
+  const maxTouch = (navigator as Navigator & { maxTouchPoints?: number }).maxTouchPoints ?? 0
+  // iOS Safari never reports deviceMemory and its canvas/tab memory ceilings
+  // are the tightest of the supported browsers — always take the bounded path
+  if (/iPhone|iPad|iPod/.test(ua)) return true
+  if (navigator.platform === 'MacIntel' && maxTouch > 1) return true // iPadOS desktop-mode
   const dm = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
   return typeof dm === 'number' ? dm <= 4 : false
 })()

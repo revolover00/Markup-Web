@@ -588,7 +588,7 @@ export function composeRegion(
   const { images, hideIds, region } = opts
   let scale = opts.scale
   const raw = region.w * region.h * scale * scale
-  const maxRegion = LOW_MEM ? 5_000_000 : MAX_REGION_PIXELS
+  const maxRegion = LOW_MEM ? 4_000_000 : MAX_REGION_PIXELS
   if (raw > maxRegion) scale *= Math.sqrt(maxRegion / raw)
   const W = Math.max(2, Math.round(region.w * scale))
   const H = Math.max(2, Math.round(region.h * scale))

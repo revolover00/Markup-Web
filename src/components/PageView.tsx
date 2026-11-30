@@ -216,7 +216,7 @@ export function PageView({ page, active, near }: Props) {
   }, [near, active, page.id, page.pdfPage, page.bg, dispatch])
   useEffect(() => {
     if (!near || page.pdfPage == null || (page.bg && page.bgFull)) return
-    const t = setTimeout(() => ensureFull(page, dispatch, active), LOW_MEM ? 550 : 380)
+    const t = setTimeout(() => ensureFull(page, dispatch, active), LOW_MEM ? 950 : 380)
     return () => clearTimeout(t)
   }, [near, active, page.id, page.pdfPage, page.bg, page.bgFull, dispatch])
   useEffect(() => {

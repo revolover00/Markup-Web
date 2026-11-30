@@ -151,8 +151,8 @@ import { LOW_MEM } from './lowmem'
 const PREVIEW_CAP = 700_000 // ≈700×990 — renders in ~100ms, still instant
 const FAST_CAP = 220_000 // ≈470×610 — first paint on weak CPUs (iPad/phone):
 // renders ~3× faster than PREVIEW_CAP; the 700k upgrade follows right behind
-const FULL_CAP = LOW_MEM ? 5_000_000 : 5_500_000
-const FULL_Q = LOW_MEM ? 0.84 : 0.86
+const FULL_CAP = LOW_MEM ? 4_000_000 : 5_500_000
+const FULL_Q = LOW_MEM ? 0.82 : 0.86
 
 let renderCount = 0
 let activeRenders = 0
