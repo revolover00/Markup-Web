@@ -195,7 +195,10 @@ async function renderBlob(pageIndex0: number, cap = FULL_CAP, q = 0.86): Promise
     }
     const quality = cap <= PREVIEW_CAP ? Math.min(q, 0.62) : q
     const blob = await new Promise<Blob | null>(res => c!.toBlob(res, 'image/jpeg', quality))
-    pg.cleanup()
+    // a preempting urgent render may already be running on this page object —
+    // cleanup refuses mid-render and its throw used to escape as an unhandled
+    // rejection (intermittent pageerror on fast page jumps)
+    try { pg.cleanup() } catch { /* page busy — skipped this round */ }
     // periodically free the worker's page/image caches on long documents —
     // only when nothing is rendering, cleanup refuses mid-render
     if (++renderCount % 12 === 0 && activeRenders === 0) { try { await doc.cleanup?.() } catch { /* busy */ } }
