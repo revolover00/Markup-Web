@@ -389,6 +389,16 @@ function AppInner() {
   }
 
   async function importPdf(file: File) {
+    // Very large scans can still exhaust a phone's tab memory even with the
+    // lazy pipeline — ask before starting instead of dying mid-import.
+    const LARGE_PDF_BYTES = 45 * 1024 * 1024
+    if (file.size > LARGE_PDF_BYTES) {
+      const mb = Math.round(file.size / (1024 * 1024))
+      const ok = window.confirm(
+        `This PDF is very large (${mb} MB) and may close the tab on phones and tablets. Continue anyway?`,
+      )
+      if (!ok) return
+    }
     // Lazy import: read page dimensions only (metadata pass — seconds, not
     // minutes), keep the original file once as a disk-backed Blob, and let
     // pdfback.ts rasterize pages on visibility. A 300MB scan contributes
@@ -518,24 +528,36 @@ function AppInner() {
       for (let idx = 0; idx < lazy.length; idx++) {
         const p = lazy[idx]
         const blob = await ensureBgNow(p)
-        if (blob) {
-          materialized.set(p.id, blob)
-          dispatch({ type: 'SET_PAGE_BG', pageId: p.id, bg: blob, materialize: true, full: true })
-        }
+        if (blob) materialized.set(p.id, blob)
+        // NOTE: deliberately do NOT dispatch SET_PAGE_BG here — 120 state
+        // writes mid-export made the autosave lane rewrite the whole doc to
+        // IndexedDB (and React re-render) while the export was already under
+        // memory pressure. The export uses `materialized` directly.
         setImportProgress({ done: idx + 1, total: lazy.length, label: 'Rendering pages' })
+        await new Promise(r => setTimeout(r, 0))
       }
       const docForExport = materialized.size
         ? { ...state.doc, pages: state.doc.pages.map(p => (materialized.has(p.id) ? { ...p, bg: materialized.get(p.id) } : p)) }
         : state.doc
-      const images = await ensureImages(docForExport.pages)
       if (kind === 'png') {
         const page = docForExport.pages.find(p => p.id === state.currentPageId) ?? docForExport.pages[0]
+        const images = await ensureImages([page])
         downloadDataUrl(exportPageDataURL(page, state.doc.elems, images, 2), `${state.doc.name || 'markup'}-${page.id}.png`)
       } else if (kind === 'pdf') {
         setImportProgress({ done: 0, total: docForExport.pages.length, label: 'Building PDF' })
-        const blob = await buildPdf(docForExport, images, (done, total) => setImportProgress({ done, total, label: 'Building PDF' }))
-        downloadBlob(blob, `${state.doc.name || 'markup'}.pdf`)
-        setImportProgress(null)
+        try {
+          // buildPdf resolves each page's images one page at a time — holding
+          // every background decoded at once crashed Android Chrome tabs
+          const blob = await buildPdf(docForExport, (done, total) => setImportProgress({ done, total, label: 'Building PDF' }))
+          downloadBlob(blob, `${state.doc.name || 'markup'}.pdf`)
+          // export-only materializations — release their object URLs
+          for (const b of materialized.values()) releaseBgUrl(b)
+        } catch (err) {
+          console.error('PDF export failed', err)
+          window.alert(err instanceof Error ? err.message : 'Export failed — not enough memory. Close other apps and try again.')
+        } finally {
+          setImportProgress(null)
+        }
       } else if (kind === 'markup') {
         setImportProgress({ done: 0, total: state.doc.pages.length + 1, label: 'Packing document' })
         const blob = await packMarkup(state.doc, (done, total) => setImportProgress({ done, total, label: 'Packing document' }))

@@ -3,7 +3,7 @@
 
 import { getStroke } from 'perfect-freehand'
 import type { Doc, DrawToolId, Elem, LoupeObj, Page, Pt, ShapeObj, Stroke, TextObj } from '../types'
-import { bgSrc } from './assets'
+import { bgSrc, loadImage } from './assets'
 
 import { LOW_MEM } from './lowmem'
 export { LOW_MEM }
@@ -714,15 +714,52 @@ export function downloadDataUrl(dataUrl: string, filename: string) {
 
 export async function buildPdf(
   doc: Doc,
-  images: Map<string, HTMLImageElement>,
   onProgress?: (done: number, total: number) => void,
 ): Promise<Blob> {
   const { PDFDocument } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
+  // Element (annotation) images can be shared across pages — keep them in a
+  // small session cache. Page BACKGROUNDS are never cached here: they are
+  // multi-megabyte bitmaps, and decoding every page's background up front
+  // (Promise.all over the whole document) is what exhausted renderer memory
+  // on mobile Chrome — some decodes failed (onerror → null) and the page was
+  // drawn blank, i.e. white pages in the exported PDF — or the tab crashed.
+  const elemImages = new Map<string, HTMLImageElement>()
   let i = 0
   for (const page of doc.pages) {
-    const blob = await exportPageBlob(page, doc.elems, images, 2)
-    if (!blob) continue
+    const images = new Map<string, HTMLImageElement>()
+    // 1) page background — one page at a time, just before composing it
+    const bgKey = bgSrc(page.bg)
+    if (bgKey) {
+      let img = await loadImage(bgKey)
+      if (!img) {
+        // give the renderer a beat to release pending decodes, then retry once
+        await new Promise(r => setTimeout(r, 150))
+        img = await loadImage(bgKey)
+      }
+      if (!img) throw new Error(`Export failed: could not decode the background of page ${i + 1}. Free some memory and try again.`)
+      images.set(bgKey, img)
+    }
+    // 2) element images referenced by this page only
+    for (const e of doc.elems) {
+      if (e.page !== page.id) continue
+      const src = e.kind === 'image' || e.kind === 'signature' ? e.src : null
+      if (!src || images.has(src)) continue
+      let img = elemImages.get(src)
+      if (!img) {
+        const loaded = await loadImage(src)
+        if (loaded) { img = loaded; elemImages.set(src, loaded) }
+      }
+      if (img) images.set(src, img)
+    }
+    // 3) compose + encode — retry at lower scale if toBlob returns null under
+    //    memory pressure; never silently drop a page from the output PDF
+    let blob = await exportPageBlob(page, doc.elems, images, 2)
+    for (const retryScale of [1, 0.5]) {
+      if (blob) break
+      blob = await exportPageBlob(page, doc.elems, images, retryScale)
+    }
+    if (!blob) throw new Error(`Export failed: could not render page ${i + 1}. Free some memory and try again.`)
     const bytes = new Uint8Array(await blob.arrayBuffer())
     const jpg = await pdf.embedJpg(bytes)
     const p = pdf.addPage([page.w / 2, page.h / 2])
