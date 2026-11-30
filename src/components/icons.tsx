@@ -385,10 +385,25 @@ function TrayEdge() {
   return <rect x={BARREL_X} y={BARREL_BOTTOM - 1.6} width={BARREL_W} height="1.6" fill="#3c3c42" opacity="0.35" />
 }
 
+/** Tools with photoreal instrument sprites (public/instruments/*.png) —
+ *  generated to match the iPadOS 26 Markup capsule, chroma-keyed to
+ *  transparency. The rest fall back to the hand-drawn SVG below. */
+const SPRITE_TOOLS = new Set<ToolId>(['pen', 'monoline', 'marker', 'reed', 'eraser', 'lasso', 'ruler', 'pencil'])
+
 /** Standing instruments, tip at TOP, base flush with the tray. viewBox 0 0 48 88. */
 export function ToolArt({ tool, size = 44 }: { tool: ToolId; size?: number }) {
   const common = { width: size, height: size * (88 / 48), viewBox: '0 0 48 88', fill: 'none', xmlns: 'http://www.w3.org/2000/svg' } as const
   const d = <Defs />
+  if (SPRITE_TOOLS.has(tool)) {
+    return (
+      <img
+        src={`/instruments/${tool}.png`}
+        alt=""
+        draggable={false}
+        style={{ height: size * (88 / 48), width: 'auto' }}
+      />
+    )
+  }
   switch (tool) {
     // ── Scribble — steel bullet cone, white barrel, grey "A" ──
     case 'pen':
