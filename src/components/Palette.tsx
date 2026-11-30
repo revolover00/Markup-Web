@@ -164,7 +164,7 @@ export function Palette() {
               const active = tool === 'ruler' ? state.rulerOn : state.activeTool === tool
               // opacity badge only on the selected tool (like the system palette)
               const tSettings = active ? state.toolSettings[tool as DrawToolId] : undefined
-              const opBadge = tSettings ? (tSettings.opacity >= 0.995 ? 'A' : String(Math.round(tSettings.opacity * 100))) : null
+              const opBadge = tSettings && tSettings.opacity < 0.995 ? String(Math.round(tSettings.opacity * 100)) : null
               return (
                 <button
                   key={tool}

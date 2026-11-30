@@ -96,7 +96,37 @@ export function PageView({ page, active, near }: Props) {
     scroll: { top: number; left: number }
     cx: number
     cy: number
+    liveZoom?: number
+    wraps?: Array<{ el: HTMLElement; pw: number; ph: number; full: HTMLCanvasElement[]; detail: HTMLCanvasElement | null }>
   } | null>(null)
+
+  // resize every mounted page + its canvases imperatively — the whole point of
+  // the two-finger path is that React hears about the zoom exactly once (at
+  // gesture end); per-move style writes here never touch the vdom
+  const applyGestureZoom = (z: number) => {
+    const g = gesture.current
+    if (!g?.wraps) return
+    for (const { el, pw, ph, full, detail } of g.wraps) {
+      el.style.setProperty('width', `${pw * z}px`, 'important')
+      el.style.setProperty('height', `${ph * z}px`, 'important')
+      for (const cv of full) {
+        cv.style.setProperty('width', `${pw * z}px`, 'important')
+        cv.style.setProperty('height', `${ph * z}px`, 'important')
+      }
+      if (detail) {
+        detail.style.display = 'none' // stale region — React/compose restores it after the gesture
+        if (detail.width !== 0) detail.width = 0
+      }
+    }
+  }
+  const clearGestureZoomStyles = () => {
+    const g = gesture.current
+    if (!g?.wraps) return
+    for (const { el, full } of g.wraps) {
+      el.style.removeProperty('width'); el.style.removeProperty('height')
+      for (const cv of full) { cv.style.removeProperty('width'); cv.style.removeProperty('height') }
+    }
+  }
 
   const elems = useMemo(
     () => state.doc.elems.filter(e => e.page === page.id),
@@ -199,13 +229,16 @@ export function PageView({ page, active, near }: Props) {
     const canvas = composeRef.current
     if (!canvas) return
     if (gesturingRef.current) {
-      // mid-pinch: stretch the existing bitmap (cheap), real recompose on end
-      canvas.style.width = `${page.w * zoom}px`
-      canvas.style.height = `${page.h * zoom}px`
+      // mid-pinch: stretch the existing bitmap (cheap), real recompose on end.
+      // liveZoom tracks the gesture without re-rendering, so a stray reconcile
+      // can't snap the canvas back to the pre-gesture size
+      const liveZoom = gesture.current?.liveZoom ?? zoom
+      canvas.style.setProperty('width', `${page.w * liveZoom}px`, 'important')
+      canvas.style.setProperty('height', `${page.h * liveZoom}px`, 'important')
       const overlay = overlayRef.current
       if (overlay) {
-        overlay.style.width = `${page.w * zoom}px`
-        overlay.style.height = `${page.h * zoom}px`
+        overlay.style.setProperty('width', `${page.w * liveZoom}px`, 'important')
+        overlay.style.setProperty('height', `${page.h * liveZoom}px`, 'important')
       }
       const det = detailRef.current
       if (det && det.width !== 0) det.width = 0 // stale crisp region would double-draw
@@ -514,6 +547,14 @@ export function PageView({ page, active, near }: Props) {
       markDirty()
       gesturingRef.current = true
       const vp = document.querySelector('.viewport') as HTMLElement | null
+      const wraps = Array.from(document.querySelectorAll<HTMLElement>('.pages-flow .page-wrap')).map(el => ({
+        el,
+        pw: Number(el.dataset.pw ?? Math.round(el.getBoundingClientRect().width / Math.max(0.1, zoom))) || 1,
+        ph: Number(el.dataset.ph ?? Math.round(el.getBoundingClientRect().height / Math.max(0.1, zoom))) || 1,
+        full: Array.from(el.querySelectorAll<HTMLCanvasElement>('canvas.page-canvas, canvas.page-overlay')),
+        detail: el.querySelector<HTMLCanvasElement>('canvas.page-detail'),
+      }))
+      for (const { detail } of wraps) if (detail) { detail.style.display = 'none'; if (detail.width !== 0) detail.width = 0 }
       const pts = [...touchPts.current.values()]
       gesture.current = {
         // screen-space start distance — page coords rescale with zoom, which
@@ -523,6 +564,8 @@ export function PageView({ page, active, near }: Props) {
         scroll: { top: vp?.scrollTop ?? 0, left: vp?.scrollLeft ?? 0 },
         // gesture midpoint (pinch scales about it, pan tracks it)
         cx: (pts[0].cx + pts[1].cx) / 2, cy: (pts[0].cy + pts[1].cy) / 2,
+        liveZoom: zoom,
+        wraps,
       }
       return
     }
@@ -663,7 +706,10 @@ export function PageView({ page, active, near }: Props) {
           vp.scrollTop = (g.scroll.top + g.cy) * (nextZoom / g.zoom) - midY
           vp.scrollLeft = (g.scroll.left + g.cx) * (nextZoom / g.zoom) - midX
         }
-        if (Math.abs(nextZoom - zoom) > 0.008) dispatch({ type: 'SET_ZOOM', zoom: nextZoom })
+        if (Math.abs(nextZoom - (g.liveZoom ?? zoom)) > 0.004) {
+          g.liveZoom = nextZoom
+          applyGestureZoom(nextZoom)
+        }
         return
       }
       // single finger (or gesture just ended): fall through to normal drawing
@@ -733,8 +779,11 @@ export function PageView({ page, active, near }: Props) {
     const pt = toPage(e)
     touchPts.current.delete(e.pointerId)
     if (touchPts.current.size < 2 && gesture.current) {
+      const finalZoom = gesture.current.liveZoom ?? gesture.current.zoom
+      clearGestureZoomStyles()
       gesture.current = null
       gesturingRef.current = false
+      if (Math.abs(finalZoom - zoom) > 0.001) dispatch({ type: 'SET_ZOOM', zoom: finalZoom })
       setRecomposeTick(t => t + 1) // sharp recompose at the final zoom
       return
     }
@@ -972,6 +1021,8 @@ export function PageView({ page, active, near }: Props) {
       <div
         className="page-wrap page-ph"
         data-page={page.id}
+        data-pw={page.w}
+        data-ph={page.h}
         style={{ width: page.w * zoom, height: page.h * zoom }}
       />
     )
@@ -981,6 +1032,8 @@ export function PageView({ page, active, near }: Props) {
     <div
       className="page-wrap"
       data-page={page.id}
+      data-pw={page.w}
+      data-ph={page.h}
       ref={wrapRef}
       style={{ width: page.w * zoom, height: page.h * zoom }}
     >

@@ -648,17 +648,31 @@ function AppInner() {
     return () => window.removeEventListener('keydown', onKey)
   }, [state.selection, state.editingTextId, state.currentPageId, dispatch])
 
-  // ctrl+wheel zoom
+  // ctrl+wheel zoom — coalesced to one store update per frame so the wheel
+  // can't fire off a re-render storm (this was a main source of zoom jank)
+  const zoomRef = useRef(state.zoom)
+  useEffect(() => { zoomRef.current = state.zoom }, [state.zoom])
   useEffect(() => {
+    let raf = 0
+    let pending: number | null = null
     const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) {
-        e.preventDefault()
-        dispatch({ type: 'SET_ZOOM', zoom: state.zoom * (e.deltaY < 0 ? 1.08 : 0.93) })
-      }
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      const factor = e.deltaY < 0 ? 1.08 : 0.93
+      pending = Math.max(0.1, Math.min(8, (pending ?? zoomRef.current) * factor))
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        if (pending != null) {
+          zoomRef.current = pending
+          dispatch({ type: 'SET_ZOOM', zoom: pending })
+          pending = null
+        }
+      })
     }
     window.addEventListener('wheel', onWheel, { passive: false })
-    return () => window.removeEventListener('wheel', onWheel)
-  }, [state.zoom, dispatch])
+    return () => { window.removeEventListener('wheel', onWheel); if (raf) cancelAnimationFrame(raf) }
+  }, [dispatch])
 
   const pages = useMemo(() => state.doc.pages, [state.doc.pages])
 
