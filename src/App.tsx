@@ -338,7 +338,10 @@ function AppInner() {
           c.width = c.height = 0
           await new Promise(r => setTimeout(r, 0)) // yield between eager pages
         }
-        pg.cleanup()
+        // a pdfback render may already be rendering this page (adopted doc
+        // or preemption) — cleanup refuses mid-render and the throw used to
+        // escape as an unhandled rejection
+        try { pg.cleanup() } catch { /* page busy */ }
         if (bg) page.bg = bg
         if (!firstId) firstId = page.id
         batch.push(page)
@@ -354,7 +357,9 @@ function AppInner() {
         if (freshDoc) { freshDoc = { ...freshDoc, pages: [...freshDoc.pages, ...batch] }; dispatch({ type: 'LOAD_DOC', doc: { ...freshDoc } }) }
         else dispatch({ type: 'IMPORT_PAGES', pages: batch })
       }
-      void pdf.cleanup?.()
+      // a pdfback render may already be running on the adopted doc — cleanup
+      // refuses mid-render; swallow instead of leaking an unhandled rejection
+      try { await pdf.cleanup?.() } catch { /* busy */ }
       // lazily-adopted document: hand the warmed worker to pdfback so page
       // rendering starts instantly (no second cold open of the same file)
       if (!eager && !cancelImportRef.current) {
