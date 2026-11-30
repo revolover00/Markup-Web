@@ -147,6 +147,8 @@ export function adoptDoc(doc: any, blob: Blob, d: Dispatch | null) {
 
 // ── rasterization ───────────────────────────────────────────────────────────
 const PREVIEW_CAP = 700_000 // ≈700×990 — renders in ~100ms, still instant
+const FAST_CAP = 220_000 // ≈470×610 — first paint on weak CPUs (iPad/phone):
+// renders ~3× faster than PREVIEW_CAP; the 700k upgrade follows right behind
 const FULL_CAP = 5_500_000
 
 let renderCount = 0
@@ -226,18 +228,29 @@ const urgentRunning = new Set<string>()
 export function ensureBg(page: Page, d: Dispatch, urgent = false) {
   dispatch = d
   if (page.bg || page.pdfPage == null || !srcBlob) return
+  // two-stage: ultra-fast first paint, then a sharper 700k upgrade (skipped
+  // when a full render already landed — never downgrade)
+  const upgrade = () => schedule({ kind: 'preview', pageId: page.id, priority: 2, run: async () => {
+    if (!bgFullSet.has(page.id)) await renderAndStore(page, PREVIEW_CAP, 0.62, false)
+  } })
   if (urgent && urgentRunning.size < 2) {
     // the page the user is looking at renders immediately, in parallel —
     // preempt any in-flight render so it never waits behind one
     try { currentTask?.cancel() } catch { /* already done */ }
     urgentRunning.add(page.id)
     ;(async () => {
-      try { await renderAndStore(page, PREVIEW_CAP, 0.62, false) }
+      try {
+        await renderAndStore(page, FAST_CAP, 0.55, false)
+        upgrade()
+      }
       finally { urgentRunning.delete(page.id) }
     })()
     return
   }
-  schedule({ kind: 'preview', pageId: page.id, priority: urgent ? -1 : 0, run: async () => { await renderAndStore(page, PREVIEW_CAP, 0.62, false) } })
+  schedule({ kind: 'preview', pageId: page.id, priority: urgent ? -1 : 0, run: async () => {
+    await renderAndStore(page, FAST_CAP, 0.55, false)
+    upgrade()
+  } })
 }
 
 /** Awaited low-res preview for the background generation loop. */
