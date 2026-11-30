@@ -15,12 +15,12 @@ import type { ColorTarget } from './ColorPopover'
 import { TextEditor } from './TextEditor'
 
 const DPR = () => Math.min(2.5, window.devicePixelRatio || 1)
-const MAX_OVERLAY_PIXELS = canvasBudgetPx()
+const MAX_OVERLAY_PIXELS = LOW_MEM ? 4_500_000 : canvasBudgetPx()
 // iOS Safari silently blanks canvases above ~16.7M px² and kills the tab
 // past ~224MB total; the ink overlay keeps its own sharper budget, but the
 // page compose (background + objects) stays at 5M px² — the background JPEG
 // itself is capped at 5.5M, so nothing visible is lost.
-const COMPOSE_MAX_PIXELS = 5_000_000
+const COMPOSE_MAX_PIXELS = LOW_MEM ? 3_500_000 : 5_000_000
 
 function capScaleCompose(page: { w: number; h: number }, scale: number): number {
   const raw = page.w * scale * (page.h * scale)
