@@ -156,9 +156,27 @@ export async function idbListDocs(): Promise<DocListEntry[]> {
     // prune entries whose document body vanished (defensive — keeps UI honest)
     const keys = (await reqAs<IDBValidKey[]>(db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys())) as string[]
     const live = new Set(keys)
-    const ok = index.filter(e => live.has(DOC_PREFIX + e.id))
-    if (ok.length !== index.length) await writeIndex(db, ok)
-    return ok
+    let ok = index.filter(e => live.has(DOC_PREFIX + e.id))
+    // heal the reverse: document bodies with no index entry (e.g. a crash
+    // between the migration's two passes) would be invisible — re-add them
+    const indexed = new Set(ok.map(e => e.id))
+    const orphans = keys.filter(k => k.startsWith(DOC_PREFIX) && !indexed.has(k.slice(DOC_PREFIX.length)))
+    if (orphans.length) {
+      const store = db.transaction(STORE, 'readonly').objectStore(STORE)
+      for (const k of orphans) {
+        const meta = await reqAs<SavedDocMeta | undefined>(store.get(k))
+        if (meta) {
+          ok.push({
+            id: k.slice(DOC_PREFIX.length),
+            name: meta.name || 'Untitled',
+            pageCount: meta.pages?.length ?? 1,
+            updatedAt: meta.updatedAt ?? 0,
+          })
+        }
+      }
+    }
+    if (ok.length !== index.length || orphans.length) await writeIndex(db, ok)
+    return [...ok].sort((a, b) => b.updatedAt - a.updatedAt)
   } catch {
     return []
   }
