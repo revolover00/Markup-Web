@@ -271,7 +271,7 @@ function reducer(state: State, action: Action): State {
       // attaching the source PDF for lazy rendering — not an undoable edit
       return { ...state, doc: { ...state.doc, pdfSrc: action.src } }
     case 'SET_ZOOM':
-      return { ...state, zoom: Math.max(0.25, Math.min(4, action.zoom)) }
+      return { ...state, zoom: Math.max(0.1, Math.min(8, action.zoom)) }
     case 'SET_PALETTE_POS':
       return { ...state, palettePos: action.pos }
     case 'SET_MINIMIZED':

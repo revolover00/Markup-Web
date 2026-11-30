@@ -16,6 +16,18 @@ import { TextEditor } from './TextEditor'
 
 const DPR = () => Math.min(2.5, window.devicePixelRatio || 1)
 const MAX_OVERLAY_PIXELS = canvasBudgetPx()
+// iOS Safari silently blanks canvases above ~16.7M px² and kills the tab
+// past ~224MB total; the ink overlay keeps its own sharper budget, but the
+// page compose (background + objects) stays at 5M px² — the background JPEG
+// itself is capped at 5.5M, so nothing visible is lost.
+const COMPOSE_MAX_PIXELS = 5_000_000
+
+function capScaleCompose(page: { w: number; h: number }, scale: number): number {
+  const raw = page.w * scale * (page.h * scale)
+  if (raw > COMPOSE_MAX_PIXELS) return scale * Math.sqrt(COMPOSE_MAX_PIXELS / raw)
+  return scale
+}
+
 function capScaleClient(page: { w: number; h: number }, scale: number): number {
   const raw = page.w * scale * (page.h * scale)
   if (raw > MAX_OVERLAY_PIXELS) return scale * Math.sqrt(MAX_OVERLAY_PIXELS / raw)
@@ -138,7 +150,10 @@ export function PageView({ page, active, near }: Props) {
       return
     }
     composePage(canvas, page, elems, {
-      scale: zoom * dpr,
+      // compose must respect a hard pixel budget — iOS Safari silently blanks
+      // any canvas above ~16.7M px², so zoom × dpr unbounded meant zooming in
+      // on an iPad (dpr 2) past ~2.6× rendered the whole page blank white
+      scale: capScaleCompose(page, zoom * dpr),
       images,
       hideIds: hideIdsRef.current,
     })
@@ -571,7 +586,7 @@ export function PageView({ page, active, near }: Props) {
         const d = Math.hypot(pts[0].cx - pts[1].cx, pts[0].cy - pts[1].cy)
         const vp = document.querySelector('.viewport') as HTMLElement | null
         const ratio = d / g.dist
-        const nextZoom = Math.max(0.25, Math.min(4, g.zoom * ratio))
+        const nextZoom = Math.max(0.1, Math.min(8, g.zoom * ratio))
         // scale about the fingers' midpoint and pan with it (content follows
         // the fingers, like Markup on iPad): the content point under the
         // start midpoint stays under the live midpoint at the new zoom
