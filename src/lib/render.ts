@@ -5,6 +5,9 @@ import { getStroke } from 'perfect-freehand'
 import type { Doc, DrawToolId, Elem, LoupeObj, Page, Pt, ShapeObj, Stroke, TextObj } from '../types'
 import { bgSrc } from './assets'
 
+import { LOW_MEM } from './lowmem'
+export { LOW_MEM }
+
 // ── Tool render parameters ───────────────────────────────────────────────────
 
 interface ToolParams {
@@ -122,12 +125,33 @@ function grain(ctx: CanvasRenderingContext2D, coarse: boolean) {
   ctx.restore()
 }
 
-// ── Stroke rasterization cache ───────────────────────────────────────────────
+// ── Stroke rasterization cache (LRU — unbounded canvases here OOM big docs) ──
 
 const strokeCache = new Map<string, HTMLCanvasElement>()
+const STROKE_BUDGET_PX = LOW_MEM ? 6_000_000 : 12_000_000
+let strokeBudgetUsed = 0
+
+function strokePx(c: HTMLCanvasElement) {
+  return c.width * c.height
+}
+
+function strokeLruTouch(id: string) {
+  const c = strokeCache.get(id)
+  if (c) { strokeCache.delete(id); strokeCache.set(id, c) }
+}
+
+function strokeLruEvict() {
+  for (const [id, c] of strokeCache) {
+    if (strokeBudgetUsed <= STROKE_BUDGET_PX) break
+    strokeBudgetUsed -= strokePx(c)
+    strokeCache.delete(id)
+    c.width = c.height = 0
+  }
+}
 
 export function clearStrokeCache() {
   strokeCache.clear()
+  strokeBudgetUsed = 0
 }
 
 function padFor(stroke: Stroke): number {
@@ -137,7 +161,7 @@ function padFor(stroke: Stroke): number {
 
 export function rasterizeStroke(stroke: Stroke): HTMLCanvasElement {
   const hit = strokeCache.get(stroke.id)
-  if (hit) return hit
+  if (hit) { strokeLruTouch(stroke.id); return hit }
   const pad = padFor(stroke)
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const p of stroke.pts) {
@@ -191,7 +215,9 @@ export function rasterizeStroke(stroke: Stroke): HTMLCanvasElement {
     ctx.fill(path)
   }
 
+  strokeBudgetUsed += strokePx(canvas)
   strokeCache.set(stroke.id, canvas)
+  strokeLruEvict()
   return canvas
 }
 
@@ -440,15 +466,11 @@ function shapePath(kind: string, x: number, y: number, w: number, h: number): Pa
 // normal-density devices (iPad-class, dpr ≤ 2) keep the full 12M quality cap.
 export function canvasBudgetPx(): number {
   const dpr = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1
-  return Math.min(12_000_000, Math.round(45_000_000 / (dpr * dpr)))
+  const base = Math.min(12_000_000, Math.round(45_000_000 / (dpr * dpr)))
+  return LOW_MEM ? Math.min(base, 6_000_000) : base
 }
 
 const MAX_COMPOSE_PIXELS = canvasBudgetPx()
-
-/** rough low-memory detection (Android Chrome reports approximate GiB) */
-export const LOW_MEM =
-  typeof navigator !== 'undefined' &&
-  ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4
 
 function capScale(page: { w: number; h: number }, scale: number): number {
   const raw = page.w * scale * (page.h * scale)
@@ -566,7 +588,7 @@ export function composeRegion(
   const { images, hideIds, region } = opts
   let scale = opts.scale
   const raw = region.w * region.h * scale * scale
-  const maxRegion = LOW_MEM ? 5_000_000 : MAX_REGION_PIXELS
+  const maxRegion = LOW_MEM ? 4_000_000 : MAX_REGION_PIXELS
   if (raw > maxRegion) scale *= Math.sqrt(maxRegion / raw)
   const W = Math.max(2, Math.round(region.w * scale))
   const H = Math.max(2, Math.round(region.h * scale))

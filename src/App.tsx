@@ -10,10 +10,10 @@ import { savePrefs, loadLastDocId, saveLastDocId } from './lib/storage'
 import { idbSaveDoc, idbLoadDoc, idbListDocs, migrateLegacy, newDocId } from './lib/idb'
 import { setPdfSource, adoptDoc, ensureBgNow, ensurePreview, setImportActive, setScrollBusy } from './lib/pdfback'
 import { packMarkup, unpackMarkup } from './lib/markupfile'
-import { bgSrc, loadImage } from './lib/assets'
+import { bgSrc, loadImage, releaseBgUrl } from './lib/assets'
 import { Library } from './components/Library'
 import { MarkupGlyphIcon } from './components/icons'
-import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
+import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache, LOW_MEM } from './lib/render'
 
 export default function App() {
   return (
@@ -70,6 +70,10 @@ function AppInner() {
   const previewTokenRef = useRef(0)
   useEffect(() => {
     if (!state.doc.pdfSrc) return
+    // On 4GB devices the background pre-render loop is a memory amplifier: it
+    // walks ALL pages and queues 120 bitmaps the user may never look at.
+    // Pages render on-demand (ensureBg on mount) instead.
+    if (LOW_MEM) return
     const lazy = state.doc.pages.filter(p => p.pdfPage != null && !p.bg)
     if (!lazy.length) return
     const token = ++previewTokenRef.current
@@ -110,6 +114,12 @@ function AppInner() {
     if (prev) {
       const prevBg = new Map(prev.pages.map(p => [p.id, p.bg]))
       for (const p of doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
+      // revoke object URLs of superseded backgrounds (preview → full upgrades,
+      // page deletion) — stale URLs pin their multi-MB blobs forever
+      const nextBg = new Set(doc.pages.map(p => p.bg))
+      for (const bg of prevBg.values()) {
+        if (bg && !nextBg.has(bg)) releaseBgUrl(bg)
+      }
     } else {
       for (const p of doc.pages) if (p.bg) changedBgs.add(p.id)
     }
@@ -216,13 +226,13 @@ function AppInner() {
             } else if (next.has(id)) {
               const r = (en.target as HTMLElement).getBoundingClientRect()
               const vh = window.innerHeight
-              if (r.bottom < -vh * 0.75 || r.top > vh * 1.75) { next.delete(id); changed = true }
+              if (r.bottom < -vh * (LOW_MEM ? 0.45 : 0.75) || r.top > vh * (LOW_MEM ? 1.45 : 1.75)) { next.delete(id); changed = true }
             }
           }
           return changed ? next : prev
         })
       },
-      { root: document.querySelector('.viewport'), rootMargin: '75% 0px 75% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
+      { root: document.querySelector('.viewport'), rootMargin: LOW_MEM ? '35% 0px 35% 0px' : '75% 0px 75% 0px', threshold: [0, 0.2, 0.4, 0.6, 0.8] },
     )
     wraps.forEach(w => io.observe(w))
     return () => io.disconnect()

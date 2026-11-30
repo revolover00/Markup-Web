@@ -14,6 +14,8 @@
 // Legacy single-document keys (doc-v1 / pdf-v1 / bg:<pageId>) are migrated
 // into the library layout on first run.
 
+import { LOW_MEM } from './lowmem'
+
 const DB_NAME = 'markup-web'
 const STORE = 'kv'
 const INDEX_KEY = 'docs-index'
@@ -239,7 +241,12 @@ export async function idbSaveDoc(
       if (pdfChanged && doc.pdfSrc) store.put(doc.pdfSrc, PDF_PREFIX + id)
       for (const pid of changedBgIds) {
         const page = doc.pages.find(p => p.id === pid)
-        if (page?.bg) store.put(page.bg, bgKey(id, pid))
+        if (!page?.bg) continue
+        // LOW_MEM: previews of lazy PDF pages are cheap to re-rasterize and
+        // must not fill IndexedDB (and memory) with hundreds of thumbnails —
+        // persist only sharp full renders and real imported page images
+        if (LOW_MEM && page.pdfPage != null && page.bgFull !== true) continue
+        store.put(page.bg, bgKey(id, pid))
       }
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
@@ -256,11 +263,18 @@ export async function idbSaveDoc(
     const keys = (await reqAs<IDBValidKey[]>(db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys())) as string[]
     const live = new Set(doc.pages.map(p => bgKey(id, p.id)))
     const stale = keys.filter(k => k.startsWith(prefix) && !live.has(k))
+    if (LOW_MEM) {
+      // purge preview backgrounds of lazy pages — they re-render on demand
+      // and only hog quota on small devices
+      for (const p of doc.pages) {
+        if (p.pdfPage != null && p.bgFull !== true) stale.push(bgKey(id, p.id))
+      }
+    }
     if (stale.length) {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE, 'readwrite')
         const store = tx.objectStore(STORE)
-        for (const k of stale) store.delete(k)
+        for (const k of new Set(stale)) store.delete(k)
         tx.oncomplete = () => resolve()
         tx.onerror = () => reject(tx.error)
       })
