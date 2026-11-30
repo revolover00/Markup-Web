@@ -51,6 +51,13 @@ export interface State {
   zoom: number
   editingTextId: string | null
   modal: 'stickers' | 'signatures' | null
+  /** which top-level screen is showing — the iOS Files-style library or the editor */
+  screen: 'library' | 'editor'
+  /** id of the document currently open in the editor (idb doc:<id>) */
+  currentDocId: string
+  /** input type of the last stroke — drives the touch/pencil badge */
+  lastInput: 'touch' | 'pen' | 'mouse' | null
+  lastInputAt: number
 }
 
 const initialState: State = {
@@ -74,10 +81,16 @@ const initialState: State = {
   zoom: 1,
   editingTextId: null,
   modal: null,
+  screen: 'library',
+  currentDocId: '',
+  lastInput: null,
+  lastInputAt: 0,
 }
 
 export type Action =
-  | { type: 'LOAD_DOC'; doc: Doc }
+  | { type: 'LOAD_DOC'; doc: Doc; docId?: string }
+  | { type: 'SHOW_LIBRARY' }
+  | { type: 'SET_LAST_INPUT'; input: 'touch' | 'pen' | 'mouse' }
   | { type: 'SET_NAME'; name: string }
   | { type: 'COMMIT_STROKE'; stroke: Stroke }
   | { type: 'ADD_OBJ'; obj: Elem }
@@ -132,8 +145,14 @@ function reducer(state: State, action: Action): State {
         minimized: state.minimized,
         doc: action.doc,
         currentPageId: action.doc.pages[0]?.id ?? '',
+        screen: 'editor',
+        currentDocId: action.docId ?? (state.currentDocId || `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`),
       }
     }
+    case 'SHOW_LIBRARY':
+      return { ...state, screen: 'library' }
+    case 'SET_LAST_INPUT':
+      return { ...state, lastInput: action.input, lastInputAt: Date.now() }
     case 'SET_NAME':
       return { ...state, doc: { ...state.doc, name: action.name } }
     case 'COMMIT_STROKE':

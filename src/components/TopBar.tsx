@@ -1,15 +1,28 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store'
-import { ChevronRightIcon, DocIcon, PagesIcon, PhotoIcon, RedoIcon, ShareIcon, UndoIcon } from './icons'
+import { ChevronRightIcon, DocIcon, PagesIcon, PhotoIcon, RedoIcon, ShareIcon, UndoIcon, FolderIcon, TouchIcon, PenTipIcon } from './icons'
 
 export function TopBar({ pagesOpen, onTogglePages }: { pagesOpen: boolean; onTogglePages: () => void }) {
   const { state, dispatch } = useStore()
   const [exportOpen, setExportOpen] = useState(false)
+  const [pillVisible, setPillVisible] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const pdfRef = useRef<HTMLInputElement>(null)
 
+  // show the touch/pencil badge briefly whenever the input type changes
+  useEffect(() => {
+    if (!state.lastInput) return
+    setPillVisible(true)
+    const t = setTimeout(() => setPillVisible(false), 2300)
+    return () => clearTimeout(t)
+  }, [state.lastInput, state.lastInputAt])
+
   return (
+    <>
     <div className="topbar">
+      <button className="topbar-btn" title="Documents (Files)" onClick={() => window.dispatchEvent(new CustomEvent('markup-go-library'))} aria-label="Back to documents">
+        <FolderIcon size={17} />
+      </button>
       <button className={'topbar-btn' + (pagesOpen ? ' on' : '')} title="Pages" onClick={onTogglePages}>
         <PagesIcon size={17} />
       </button>
@@ -82,6 +95,18 @@ export function TopBar({ pagesOpen, onTogglePages }: { pagesOpen: boolean; onTog
         }}
       />
     </div>
+    {pillVisible && state.lastInput && (
+      <div className={'input-pill ' + state.lastInput} role="status" aria-live="polite">
+        {state.lastInput === 'touch' && <TouchIcon size={14} />}
+        {state.lastInput === 'pen' && <PenTipIcon size={14} />}
+        {state.lastInput === 'mouse' && <TouchIcon size={14} />}
+        <span>
+          {state.lastInput === 'touch' ? 'Touch drawing' : state.lastInput === 'pen' ? 'Pencil' : 'Mouse'}
+        </span>
+        <span className="input-pill-dot" />
+      </div>
+    )}
+    </>
   )
 }
 
@@ -121,7 +146,7 @@ export function PagesRail({ open }: { open: boolean }) {
   )
 }
 
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { composePage } from '../lib/render'
 import { bgSrc, loadImage } from '../lib/assets'
 import { renderThumb } from '../lib/pdfback'

@@ -58,6 +58,34 @@ export const CheckIcon = ({ size, className }: IconProps) => (
   </svg>
 )
 
+// ── Files library glyphs ──
+export const FolderIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 7.2C3 6 4 5 5.2 5h4.1c.7 0 1.3.3 1.8.8L12.4 8H19c1.2 0 2 .9 2 2.1v8.2c0 1.4-1 2.7-2.4 2.7H5.4C4 21 3 19.9 3 18.5V7.2z" />
+  </svg>
+)
+
+export const DocPageIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 3.5h8.5L19 8v12.5c0 .8-.7 1.5-1.5 1.5h-11C5.7 22 5 21.3 5 20.5v-16C5 3.7 5.7 3 6.5 3z" transform="translate(0 .5)" />
+    <path d="M13.8 3.8V8.6H18.6" />
+    <path d="M8.5 13h7M8.5 16.5h7M8.5 9.5h2" />
+  </svg>
+)
+
+export const TouchIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 11.5V6.2a1.6 1.6 0 0 1 3.2 0v4.6l4.9.9c1.1.3 1.8 1.4 1.5 2.5l-1.3 4.6a2.4 2.4 0 0 1-2.3 1.9h-4.5a2.4 2.4 0 0 1-1.9-.9l-2.9-3.6a1.5 1.5 0 0 1 2.1-2.1l1.3 1.2" />
+  </svg>
+)
+
+export const PenTipIcon = ({ size, className }: IconProps) => (
+  <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 3 8.5 10 12 15l3.5-5L12 3z" />
+    <path d="M12 15v6" />
+  </svg>
+)
+
 export const ChevronLeftIcon = ({ size, className }: IconProps) => (
   <svg {...S(size)} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M14.5 5 8 12l6.5 7" />

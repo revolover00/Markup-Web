@@ -445,6 +445,11 @@ export function canvasBudgetPx(): number {
 
 const MAX_COMPOSE_PIXELS = canvasBudgetPx()
 
+/** rough low-memory detection (Android Chrome reports approximate GiB) */
+export const LOW_MEM =
+  typeof navigator !== 'undefined' &&
+  ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4
+
 function capScale(page: { w: number; h: number }, scale: number): number {
   const raw = page.w * scale * (page.h * scale)
   if (raw > MAX_COMPOSE_PIXELS) {
@@ -533,6 +538,106 @@ export function composePage(
     ctx.fillStyle = 'rgba(120,120,128,0.55)'
     ctx.beginPath()
     ctx.arc(cx * scale, (loupe.y - 7) * scale, 3.2 * scale, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+}
+
+export interface RegionOpts extends ComposeOpts {
+  /** visible area to paint, in page coordinates */
+  region: { x: number; y: number; w: number; h: number }
+}
+
+const MAX_REGION_PIXELS = 7_000_000
+
+/**
+ * Detail pass: paints ONE region of the page at the caller's (full) scale.
+ * Zooming past the compose budget used to mean a soft upscaled bitmap everywhere;
+ * instead the whole page stays at the base resolution while the visible region
+ * gets its own sharp canvas layered above it — full detail without ever
+ * exceeding mobile canvas limits (a whole-page 8x bitmap would be ~230M px²).
+ */
+export function composeRegion(
+  canvas: HTMLCanvasElement,
+  page: Page,
+  elems: Elem[],
+  opts: RegionOpts,
+) {
+  const { images, hideIds, region } = opts
+  let scale = opts.scale
+  const raw = region.w * region.h * scale * scale
+  const maxRegion = LOW_MEM ? 5_000_000 : MAX_REGION_PIXELS
+  if (raw > maxRegion) scale *= Math.sqrt(maxRegion / raw)
+  const W = Math.max(2, Math.round(region.w * scale))
+  const H = Math.max(2, Math.round(region.h * scale))
+  if (canvas.width !== W) canvas.width = W
+  if (canvas.height !== H) canvas.height = H
+  const ctx = canvas.getContext('2d')!
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, W, H)
+
+  const off = getOffscreen(W, H)
+  const octx = off.getContext('2d')!
+  // everything is translated so region origin maps to (0, 0)
+  octx.setTransform(scale, 0, 0, scale, -region.x * scale, -region.y * scale)
+  octx.fillStyle = '#ffffff'
+  octx.fillRect(region.x, region.y, region.w, region.h)
+  const bgKey = bgSrc(page.bg)
+  const bg = bgKey ? images.get(bgKey) : null
+  if (bg) {
+    const r = fitContain(bg.naturalWidth, bg.naturalHeight, page.w, page.h)
+    octx.drawImage(bg, r.x, r.y, r.w, r.h)
+  }
+  const sorted = [...elems]
+    .filter(e => e.page === page.id && !hideIds?.has(e.id))
+    .sort((a, b) => a.createdAt - b.createdAt)
+  for (const el of sorted) {
+    if (el.kind === 'stroke') drawStroke(octx, el)
+    else if (el.kind !== 'loupe') drawObj(octx, el, images)
+  }
+  ctx.drawImage(off, 0, 0)
+
+  // loupes magnify the region buffer (clipped at region edges — loupes that
+  // sit mostly outside the visible area are already off-screen)
+  for (const el of sorted) {
+    if (el.kind !== 'loupe') continue
+    const loupe = el as LoupeObj
+    const r = loupe.w / 2
+    const cx = loupe.x + r
+    const cy = loupe.y + loupe.h / 2
+    const z = Math.max(1.2, loupe.zoom)
+    const dx = (cx - region.x) * scale
+    const dy = (cy - region.y) * scale
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(dx, dy, r * scale, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.drawImage(
+      off,
+      (cx - region.x - r / z) * scale,
+      (cy - region.y - loupe.h / 2 / z) * scale,
+      (r / z) * 2 * scale,
+      (loupe.h / 2 / z) * 2 * scale,
+      (cx - region.x - r) * scale,
+      (cy - region.y - loupe.h / 2) * scale,
+      loupe.w * scale,
+      loupe.h * scale,
+    )
+    ctx.restore()
+    ctx.save()
+    ctx.lineWidth = 5 * scale
+    ctx.strokeStyle = 'rgba(60,60,67,0.35)'
+    ctx.beginPath()
+    ctx.arc(dx, dy, r * scale, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.lineWidth = 1.5 * scale
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+    ctx.beginPath()
+    ctx.arc(dx, dy, (r - 2.5) * scale, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.fillStyle = 'rgba(120,120,128,0.55)'
+    ctx.beginPath()
+    ctx.arc(dx, (loupe.y - 7 - region.y) * scale, 3.2 * scale, 0, Math.PI * 2)
     ctx.fill()
     ctx.restore()
   }

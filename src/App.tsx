@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { StoreProvider, useStore, newPage } from './state/store'
+import { StoreProvider, useStore, newPage, freshDoc } from './state/store'
 import type { Doc, Page } from './types'
 import { A4 } from './types'
 import { TopBar, PagesRail } from './components/TopBar'
 import { PageView } from './components/PageView'
 import { Palette } from './components/Palette'
 import { StickerSheet, SignatureSheet } from './components/AddMenu'
-import { savePrefs } from './lib/storage'
-import { idbSaveDoc, idbLoadDoc, idbClearDoc } from './lib/idb'
+import { savePrefs, loadLastDocId, saveLastDocId } from './lib/storage'
+import { idbSaveDoc, idbLoadDoc, idbListDocs, migrateLegacy, newDocId } from './lib/idb'
 import { setPdfSource, adoptDoc, ensureBgNow, ensurePreview, setImportActive, setScrollBusy } from './lib/pdfback'
 import { packMarkup, unpackMarkup } from './lib/markupfile'
 import { bgSrc, loadImage } from './lib/assets'
+import { Library } from './components/Library'
+import { MarkupGlyphIcon } from './components/icons'
 import { buildPdf, downloadBlob, downloadDataUrl, exportPageDataURL, clearStrokeCache } from './lib/render'
 
 export default function App() {
@@ -26,17 +28,32 @@ function AppInner() {
   const [pagesOpen, setPagesOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 900)
   const [nearIds, setNearIds] = useState<Set<string>>(new Set(state.doc.pages.slice(0, 2).map(p => p.id)))
   const [importProgress, setImportProgress] = useState<{ done: number; total: number; label: string } | null>(null)
+  const [ready, setReady] = useState(false)
   const cancelImportRef = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const screenRef = useRef(state.screen)
+  screenRef.current = state.screen
+  const docIdRef = useRef(state.currentDocId)
+  docIdRef.current = state.currentDocId
 
-  // ── restore saved document (IndexedDB — full fidelity, any size) ──
+  // ── restore the library: reopen the most recently used document, or land
+  // on the Files-style list when the library is empty ──
   useEffect(() => {
     let alive = true
-    idbLoadDoc().then(saved => {
-      if (!alive || !saved) return
-      const doc = saved as Doc
-      if (doc?.pages?.length) dispatch({ type: 'LOAD_DOC', doc })
-    })
+    ;(async () => {
+      await migrateLegacy()
+      const last = loadLastDocId()
+      const list = await idbListDocs()
+      const target = last && list.some(e => e.id === last) ? last : list[0]?.id
+      if (target) {
+        const saved = await idbLoadDoc(target)
+        if (alive && saved?.pages?.length) {
+          dispatch({ type: 'LOAD_DOC', doc: saved as Doc, docId: target })
+          saveLastDocId(target)
+        }
+      }
+      if (alive) setReady(true)
+    })()
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -83,6 +100,11 @@ function AppInner() {
   const savedDocRef = useRef<Doc | null>(null)
   const lastSaveAtRef = useRef(0)
   const doSave = (doc: Doc) => {
+    // the library screen is read-only over IndexedDB — never let the
+    // editor's timers re-create (or overwrite) a document from there
+    if (screenRef.current !== 'editor') return
+    const docId = docIdRef.current
+    if (!docId) return
     const prev = savedDocRef.current
     const changedBgs = new Set<string>()
     if (prev) {
@@ -92,7 +114,7 @@ function AppInner() {
       for (const p of doc.pages) if (p.bg) changedBgs.add(p.id)
     }
     const pdfChanged = (doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
-    void idbSaveDoc(doc, changedBgs, pdfChanged)
+    void idbSaveDoc(docId, doc, changedBgs, pdfChanged)
     savedDocRef.current = doc
     lastSaveAtRef.current = Date.now()
   }
@@ -112,6 +134,9 @@ function AppInner() {
   // write would otherwise be killed mid-transaction
   useEffect(() => {
     const flush = () => {
+      if (screenRef.current !== 'editor') return
+      const docId = docIdRef.current
+      if (!docId) return
       const doc = docRef.current
       const prev = savedDocRef.current
       if (!doc || prev === doc) return
@@ -119,7 +144,7 @@ function AppInner() {
       const prevBg = new Map((prev?.pages ?? []).map(p => [p.id, p.bg]))
       for (const p of doc.pages) if (p.bg !== prevBg.get(p.id)) changedBgs.add(p.id)
       const pdfChanged = (doc.pdfSrc ?? null) !== (prev?.pdfSrc ?? null)
-      void idbSaveDoc(doc, changedBgs, pdfChanged)
+      void idbSaveDoc(docId, doc, changedBgs, pdfChanged)
       savedDocRef.current = doc
       lastSaveAtRef.current = Date.now()
     }
@@ -134,6 +159,35 @@ function AppInner() {
       minimized: state.minimized,
     })
   }, [state.autoMinimize, state.palettePos, state.minimized])
+
+  useEffect(() => {
+    if (state.screen === 'editor' && state.currentDocId) saveLastDocId(state.currentDocId)
+  }, [state.screen, state.currentDocId])
+
+  // ── library navigation: flush pending changes, then switch screens ──
+  useEffect(() => {
+    const goLibrary = () => {
+      const doc = docRef.current
+      if (doc) doSave(doc)
+      dispatch({ type: 'SHOW_LIBRARY' })
+    }
+    window.addEventListener('markup-go-library', goLibrary)
+    return () => window.removeEventListener('markup-go-library', goLibrary)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const openDoc = async (id: string) => {
+    const doc = docRef.current
+    if (doc) doSave(doc)
+    const saved = await idbLoadDoc(id)
+    if (saved?.pages?.length) dispatch({ type: 'LOAD_DOC', doc: saved as Doc, docId: id })
+  }
+
+  const newDoc = () => {
+    const doc = docRef.current
+    if (doc) doSave(doc)
+    dispatch({ type: 'LOAD_DOC', doc: freshDoc(), docId: newDocId() })
+  }
 
   // initial current page
   useEffect(() => {
@@ -456,8 +510,7 @@ function AppInner() {
             const doc = await unpackMarkup(txt)
             if (doc) {
               clearStrokeCache()
-              void idbClearDoc()
-              dispatch({ type: 'LOAD_DOC', doc })
+              dispatch({ type: 'LOAD_DOC', doc, docId: newDocId() })
             }
           })
         }
@@ -545,6 +598,17 @@ function AppInner() {
 
   const pages = useMemo(() => state.doc.pages, [state.doc.pages])
 
+  if (!ready) {
+    return (
+      <div className="app-boot" aria-label="Opening your documents">
+        <div className="app-boot-mark"><MarkupGlyphIcon size={52} /></div>
+      </div>
+    )
+  }
+  if (state.screen === 'library') {
+    return <Library onOpen={openDoc} onNew={newDoc} />
+  }
+
   return (
     <div className="app">
       <TopBar pagesOpen={pagesOpen} onTogglePages={() => setPagesOpen(v => !v)} />
@@ -583,8 +647,7 @@ function AppInner() {
               const doc = await unpackMarkup(txt)
               if (doc) {
                 clearStrokeCache()
-                void idbClearDoc()
-                dispatch({ type: 'LOAD_DOC', doc })
+                dispatch({ type: 'LOAD_DOC', doc, docId: newDocId() })
               }
             })
           }
